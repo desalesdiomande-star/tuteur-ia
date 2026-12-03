@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { VoiceDictation } from "@/app/ui/VoiceDictation";
 import { TutorMarkdown } from "@/app/ui/TutorMarkdown";
 import { useTutorSpeech } from "@/app/ui/useTutorSpeech";
+import { remainingExamQuestionIndexes } from "@/lib/tutor/exam-preparation";
 
 export type SessionChatMessage = {
   id: string;
@@ -14,6 +15,17 @@ export type SessionChatMessage = {
   sources: unknown[];
   created_at: string;
   client_message_id: string;
+  assessment_question?: {
+    assessmentId: string;
+    clientAssessmentId: string;
+    type: "mcq" | "open";
+    prompt: string;
+    options?: Record<"A" | "B" | "C" | "D", string>;
+    sources: unknown[];
+    concepts: string[];
+    answer?: string;
+    result?: { score: number; result: Record<string, unknown> };
+  } | null;
 };
 
 type PendingMessage = { clientMessageId: string; message: string };
@@ -42,27 +54,182 @@ export function SessionChat({
   sessionId,
   initialMessages,
   initiallyEnded,
+  mode,
+  modeSettings,
+  examStartedAt,
+  examDeadline,
+  serverNow,
+  initialExamFinal,
 }: {
   sessionId: string;
   initialMessages: SessionChatMessage[];
   initiallyEnded: boolean;
+  mode: string;
+  modeSettings: unknown;
+  examStartedAt: string | null;
+  examDeadline: string | null;
+  serverNow: string;
+  initialExamFinal: { score: number; questionCount: number; answeredCount: number } | null;
 }) {
   const router = useRouter();
   const [messages, setMessages] = useState(initialMessages);
+  const [initialSnapshot, setInitialSnapshot] = useState(initialMessages);
+  if (initialSnapshot !== initialMessages) {
+    setInitialSnapshot(initialMessages);
+    setMessages(initialMessages);
+  }
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState(initiallyEnded);
+  const [ready, setReady] = useState(initiallyEnded || mode === "examen");
   const [ended, setEnded] = useState(initiallyEnded);
-  const [notice, setNotice] = useState(initiallyEnded ? "Séance terminée : l’historique reste consultable." : "Connexion au fil de la séance…");
+  const [notice, setNotice] = useState(initiallyEnded ? "Séance terminée : l’historique reste consultable." : mode === "examen" ? "" : "Connexion au fil de la séance…");
   const [error, setError] = useState("");
   const [retryMessage, setRetryMessage] = useState<PendingMessage | null>(() => lastUnansweredMessage(initialMessages));
   const [resumeAttempt, setResumeAttempt] = useState(0);
+  const [assessmentBusy, setAssessmentBusy] = useState(false);
+  const [assessmentError, setAssessmentError] = useState("");
+  const [examRemaining, setExamRemaining] = useState<number | null>(null);
+  const [examFinal, setExamFinal] = useState<{ score: number; questionCount: number; answeredCount: number } | null>(initialExamFinal);
+  const [examStarted, setExamStarted] = useState(Boolean(examStartedAt));
+  const [activeExamDeadline, setActiveExamDeadline] = useState(examDeadline);
+  const [serverClockOffset, setServerClockOffset] = useState(() => Date.parse(serverNow) - Date.now());
+  const examSettings = modeSettings && typeof modeSettings === "object" ? modeSettings as { questionCount?: number; durationMinutes?: number } : {};
+  const plannedQuestions = examSettings.questionCount ?? 10;
+  const examQuestions = messages.filter((message) => message.role === "assistant" && message.assessment_question).slice(0, plannedQuestions);
+  const [preparedCount, setPreparedCount] = useState(examQuestions.length);
+  const [preparingExam, setPreparingExam] = useState(false);
+  const [examPreparationError, setExamPreparationError] = useState("");
+  const [examStartError, setExamStartError] = useState("");
   const autoPlay = useSyncExternalStore(subscribeAutoPlay, readAutoPlayPreference, () => false);
   const autoPlayRef = useRef(autoPlay);
   const speech = useTutorSpeech();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const examAutoFinalize = useRef(false);
+  const examPreparationStarted = useRef(false);
+  const examPreparationIds = useRef<string[]>([]);
 
   useEffect(() => { autoPlayRef.current = autoPlay; }, [autoPlay]);
+  useEffect(() => {
+    if (mode !== "examen" || !activeExamDeadline) return;
+    const update = () => setExamRemaining(Math.max(0, Math.ceil((new Date(activeExamDeadline).getTime() - (Date.now() + serverClockOffset)) / 1000)));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [activeExamDeadline, mode, serverClockOffset]);
+
+  useEffect(() => {
+    if (mode === "examen" && examRemaining === 0 && !ended && !examAutoFinalize.current) {
+      examAutoFinalize.current = true;
+      void (async () => {
+        setBusy(true);
+        const response = await fetch(`/api/sessions/${sessionId}/finalize-exam`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(190_000) });
+        const result = await response.json().catch(() => null) as { error?: string; status?: string; score?: number; questionCount?: number; answeredCount?: number } | null;
+        if (!response.ok || result?.status !== "ended") setError(result?.error ?? "La correction automatique de l'examen a échoué. Termine-le à nouveau.");
+        else {
+          setEnded(true); setReady(false);
+          setExamFinal({ score: result.score ?? 0, questionCount: result.questionCount ?? 0, answeredCount: result.answeredCount ?? 0 });
+          setNotice("Temps écoulé : l'examen est corrigé.");
+          router.refresh();
+        }
+        setBusy(false);
+      })().catch(() => { setError("La correction automatique de l'examen est indisponible. Réessaie de le terminer."); setBusy(false); });
+    }
+  }, [examRemaining, ended, mode, router, sessionId]);
+
+  async function requestQuestion() {
+    if (assessmentBusy || busy || ended) return;
+    setAssessmentBusy(true);
+    setAssessmentError("");
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/questions`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientAssessmentId: crypto.randomUUID() }),
+        cache: "no-store", signal: AbortSignal.timeout(185_000),
+      });
+      const data = await response.json().catch(() => null) as { error?: string } | null;
+      if (!response.ok) throw new Error(data?.error ?? "La question n'a pas pu être générée. Réessaie.");
+      router.refresh();
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "La question n'a pas pu être générée. Réessaie.");
+    } finally { setAssessmentBusy(false); }
+  }
+
+  async function prepareExam() {
+    if (preparingExam || examStarted || mode !== "examen") return;
+    setPreparingExam(true);
+    setExamPreparationError("");
+    const preparedIds = messages.filter((message) => message.role === "assistant" && message.assessment_question)
+      .map((message) => message.assessment_question!.clientAssessmentId);
+    const indexes = remainingExamQuestionIndexes(preparedIds, plannedQuestions);
+    let count = Math.min(new Set(preparedIds).size, plannedQuestions);
+    setPreparedCount(count);
+    try {
+      for (const index of indexes) {
+        const clientAssessmentId = examPreparationIds.current[index] ?? crypto.randomUUID();
+        examPreparationIds.current[index] = clientAssessmentId;
+        const response = await fetch(`/api/sessions/${sessionId}/questions`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clientAssessmentId }), cache: "no-store", signal: AbortSignal.timeout(185_000),
+        });
+        const data = await response.json().catch(() => null) as {
+          error?: string;
+          question?: NonNullable<SessionChatMessage["assessment_question"]>;
+          assessmentId?: string;
+        } | null;
+        if (!response.ok || !data?.question) throw new Error(data?.error ?? "La question n’a pas pu être préparée.");
+        const question = data.question;
+        setMessages((current) => current.some((message) => message.client_message_id === clientAssessmentId)
+          ? current
+          : [...current, {
+              id: question.assessmentId ?? data.assessmentId ?? clientAssessmentId,
+              sequence_no: (current.at(-1)?.sequence_no ?? 0) + 1,
+              role: "assistant" as const,
+              content: question.prompt,
+              sources: question.sources,
+              created_at: new Date().toISOString(),
+              client_message_id: clientAssessmentId,
+              assessment_question: question,
+            }]);
+        count += 1;
+        setPreparedCount(count);
+      }
+      router.refresh();
+    } catch (caught) {
+      setExamPreparationError(caught instanceof Error ? caught.message : "La préparation a échoué. Réessaie.");
+    } finally {
+      setPreparingExam(false);
+    }
+  }
+
+  async function startExam(allowPartial: boolean) {
+    if (busy || examStarted) return;
+    setBusy(true);
+    setExamStartError("");
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/start-exam`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allowPartial }), cache: "no-store", signal: AbortSignal.timeout(20_000),
+      });
+      const data = await response.json().catch(() => null) as { error?: string; status?: string; deadline?: string; serverNow?: string } | null;
+      if (!response.ok || data?.status !== "started" || !data.deadline) throw new Error(data?.error ?? "L’examen n’a pas pu démarrer.");
+      setActiveExamDeadline(data.deadline);
+      if (data.serverNow) setServerClockOffset(Date.parse(data.serverNow) - Date.now());
+      setExamStarted(true);
+      setReady(true);
+      setNotice("");
+      router.refresh();
+    } catch (caught) {
+      setExamStartError(caught instanceof Error ? caught.message : "L’examen n’a pas pu démarrer. Réessaie.");
+    } finally { setBusy(false); }
+  }
+
+  // One automatic attempt per page mount; explicit retries call prepareExam with current state.
+  useEffect(() => {
+    if (mode !== "examen" || examStarted || ended || examPreparationStarted.current) return;
+    examPreparationStarted.current = true;
+    void prepareExam();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, examStarted, ended]);
 
   function changeAutoPlay(enabled: boolean) {
     memoryAutoPlay = enabled;
@@ -73,6 +240,9 @@ export function SessionChat({
 
   useEffect(() => {
     if (initiallyEnded) return;
+    if (mode === "examen") {
+      return;
+    }
     let cancelled = false;
     let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -109,7 +279,7 @@ export function SessionChat({
       cancelled = true;
       if (pendingTimer) clearTimeout(pendingTimer);
     };
-  }, [initiallyEnded, resumeAttempt, sessionId]);
+  }, [initiallyEnded, mode, resumeAttempt, sessionId]);
 
   async function send(messageToSend: PendingMessage) {
     setBusy(true);
@@ -176,8 +346,8 @@ export function SessionChat({
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(`/api/sessions/${sessionId}/end`, { method: "POST", cache: "no-store" });
-      const result = await response.json().catch(() => null) as { error?: string; status?: string } | null;
+      const response = await fetch(mode === "examen" ? `/api/sessions/${sessionId}/finalize-exam` : `/api/sessions/${sessionId}/end`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(190_000) });
+      const result = await response.json().catch(() => null) as { error?: string; status?: string; score?: number; questionCount?: number; answeredCount?: number } | null;
       if (!response.ok || result?.status !== "ended") {
         setError(result?.error ?? "La séance n’a pas pu être terminée.");
         return;
@@ -185,6 +355,7 @@ export function SessionChat({
       setEnded(true);
       setReady(false);
       setNotice("Séance terminée : l’historique reste consultable.");
+      if (mode === "examen" && result?.score !== undefined) setExamFinal({ score: result.score, questionCount: result.questionCount ?? 0, answeredCount: result.answeredCount ?? 0 });
       router.refresh();
     } catch {
       setError("La séance n’a pas pu être terminée. Réessaie.");
@@ -196,10 +367,12 @@ export function SessionChat({
   return (
     <section className="session-workspace">
       <div className="session-chat-topbar">
-        <div><span className={`session-connection-dot${ready ? " online" : ""}`} /><span>{ended ? "Lecture seule" : ready ? "Tuteur connecté" : "Connexion au tuteur"}</span></div>
-        <label className="session-autoplay-option"><input type="checkbox" checked={autoPlay} onChange={(event) => changeAutoPlay(event.currentTarget.checked)} /> Lecture automatique</label>
-        {!ended ? <button className="button button-secondary session-end-button" type="button" disabled={busy} onClick={endSession}>{busy ? "Patiente…" : "Terminer la séance"}</button> : null}
+        <div><span className={`session-connection-dot${ready ? " online" : ""}`} /><span>{mode === "examen" ? ended ? "Examen terminé" : examStarted ? "Examen en cours" : "Préparation de l’examen" : ended ? "Lecture seule" : ready ? "Tuteur connecté" : "Connexion au tuteur"}</span></div>
+        {mode !== "examen" ? <label className="session-autoplay-option"><input type="checkbox" checked={autoPlay} onChange={(event) => changeAutoPlay(event.currentTarget.checked)} /> Lecture automatique</label> : null}
+        {mode === "examen" && examStarted && !ended && examRemaining !== null ? <strong role="timer" className="exam-timer">{Math.floor(examRemaining / 60)}:{String(examRemaining % 60).padStart(2, "0")}</strong> : null}
+        {mode !== "examen" && !ended ? <button className="button button-secondary session-end-button" type="button" disabled={busy} onClick={endSession}>{busy ? "Patiente…" : "Terminer la séance"}</button> : null}
       </div>
+      {examFinal ? <div className="notice" role="status">Score : {examFinal.score}/100 — {examFinal.questionCount} {examFinal.questionCount === 1 ? "question" : "questions"} ({examFinal.answeredCount} répondue{examFinal.answeredCount === 1 ? "" : "s"})</div> : null}
 
       {notice ? <p className="session-notice" role="status">{notice}</p> : null}
       {error ? (
@@ -209,11 +382,32 @@ export function SessionChat({
         </div>
       ) : null}
 
-      <div className="session-messages" aria-live="polite">
+      {mode === "examen" ? !examStarted ? <section className="exam-preparation" aria-live="polite">
+        <p className="eyebrow">MODE EXAMEN</p>
+        <h2>{preparingExam ? "Préparation de l’examen…" : examPreparationError ? "La préparation est interrompue" : "Questions prêtes"}</h2>
+        <p role="status">({preparedCount}/{plannedQuestions}) questions préparées. Le chronomètre démarre au lancement.</p>
+        {examPreparationError ? <p className="form-error" role="alert">{examPreparationError}</p> : null}
+        {examStartError ? <p className="form-error" role="alert">{examStartError}</p> : null}
+        {preparingExam ? <div className="exam-progress" role="progressbar" aria-valuenow={preparedCount} aria-valuemin={0} aria-valuemax={plannedQuestions}><span style={{ width: `${Math.round((preparedCount / plannedQuestions) * 100)}%` }} /></div> : null}
+        {examPreparationError && preparedCount > 0 ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void startExam(true)}>Commencer avec les {preparedCount} questions prêtes</button> : null}
+        {examPreparationError ? <button className="button button-secondary" type="button" disabled={preparingExam} onClick={() => void prepareExam()}>Réessayer la préparation</button> : null}
+        {!preparingExam && !examPreparationError && preparedCount === plannedQuestions ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void startExam(false)}>{busy ? "Démarrage…" : "Démarrer l’examen"}</button> : null}
+      </section> : <ExamWorkspace
+        questions={examQuestions.map((message) => message.assessment_question!).filter(Boolean)}
+        sessionId={sessionId}
+        ended={ended}
+        onEnded={(result) => { setEnded(true); setReady(false); setExamFinal(result); setNotice("Examen corrigé : tes réponses et le détail sont consultables."); router.refresh(); }}
+      /> : <div className="session-messages" aria-live="polite">
         {messages.length ? messages.map((message) => (
           <article className={`session-message message-${message.role}`} key={message.id}>
             <div className="session-message-label">{message.role === "user" ? "Vous" : "Tuteur"}</div>
             {message.role === "assistant" ? <TutorMarkdown content={message.content} /> : <p>{message.content}</p>}
+            {message.assessment_question ? <AssessmentQuestionPanel
+              question={message.assessment_question}
+              sessionId={sessionId}
+              mode={mode}
+              onSaved={() => router.refresh()}
+            /> : null}
             {message.role === "assistant" ? (
               <div className="tutor-speech-controls">
                 {speech.activeMessageId === message.id && speech.status !== "error" ? (
@@ -230,7 +424,7 @@ export function SessionChat({
                 {speech.activeMessageId === message.id && speech.error ? <span className="tutor-speech-error" role="alert">{speech.error}</span> : null}
               </div>
             ) : null}
-            {message.role === "assistant" && message.sources.length ? (
+            {message.role === "assistant" && !message.assessment_question && message.sources.length ? (
               <details className="message-sources">
                 <summary>{message.sources.length} source{message.sources.length === 1 ? "" : "s"} retournée{message.sources.length === 1 ? "" : "s"}</summary>
                 <ul>{message.sources.map((source, index) => <li key={index}><code>{JSON.stringify(source)}</code></li>)}</ul>
@@ -241,9 +435,15 @@ export function SessionChat({
           <div className="empty-card session-empty"><span className="empty-icon">✳</span><h2>La séance commence ici.</h2><p>Pose ta première question sur les cours de cette matière.</p></div>
         )}
         {busy && messages.at(-1)?.role === "user" ? <p className="session-thinking" role="status">Le tuteur prépare sa réponse…</p> : null}
-      </div>
+        {!ended && mode !== "comprendre" ? <div className="session-assessment-actions">
+          {assessmentError ? <p className="form-error" role="alert">{assessmentError}</p> : null}
+          <button className="button button-secondary" type="button" disabled={assessmentBusy || busy || examRemaining === 0} onClick={() => void requestQuestion()}>
+            {assessmentBusy ? "Préparation de la question…" : "Question suivante"}
+          </button>
+        </div> : null}
+      </div>}
 
-      {retryMessage && !ended ? (
+      {mode !== "examen" && retryMessage && !ended ? (
         <div className="session-retry-panel">
           <span>Ce message est conservé et attend une réponse.</span>
           <button className="button button-secondary" type="button" disabled={busy || !ready} onClick={() => void send(retryMessage)}>
@@ -252,7 +452,7 @@ export function SessionChat({
         </div>
       ) : null}
 
-      {!ended ? (
+      {mode !== "examen" && !ended ? <>
         <form className="session-composer" onSubmit={submit}>
           <label className="sr-only" htmlFor="session-message">Ton message</label>
           <textarea
@@ -268,7 +468,172 @@ export function SessionChat({
           <VoiceDictation disabled={!ready || busy || Boolean(retryMessage)} onTranscription={setDraft} />
           <div><small>{draft.length}/4000</small><button className="button button-primary" type="submit" disabled={!ready || busy || Boolean(retryMessage) || !draft.trim()}>{busy ? "Envoi…" : "Envoyer"} <span aria-hidden="true">↑</span></button></div>
         </form>
-      ) : null}
+      </> : null}
     </section>
   );
+}
+
+function ExamWorkspace({ questions, sessionId, ended, onEnded }: {
+  questions: NonNullable<SessionChatMessage["assessment_question"]>[];
+  sessionId: string;
+  ended: boolean;
+  onEnded: (result: { score: number; questionCount: number; answeredCount: number }) => void;
+}) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries(questions.map((question) => [question.clientAssessmentId, question.answer ?? ""])));
+  const [saving, setSaving] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [savedNotice, setSavedNotice] = useState("");
+  const saveQueue = useRef(Promise.resolve());
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const question = questions[activeIndex];
+
+  async function persistAnswer(clientAssessmentId: string, answer: string) {
+    setSaving(true);
+    setError("");
+    const operation = saveQueue.current.then(async () => {
+      const response = await fetch(`/api/sessions/${sessionId}/assess`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientAssessmentId, answer }), cache: "no-store", signal: AbortSignal.timeout(20_000),
+      });
+      const result = await response.json().catch(() => null) as { error?: string; status?: string } | null;
+      if (!response.ok || result?.status !== "saved_for_exam") throw new Error(result?.error ?? "La réponse n’a pas pu être enregistrée.");
+    });
+    saveQueue.current = operation.catch(() => undefined);
+    try {
+      await operation;
+      setSavedNotice("Réponse enregistrée.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "La réponse n’a pas pu être enregistrée. Réessaie.");
+      throw caught;
+    } finally { setSaving(false); }
+  }
+
+  function changeAnswer(value: string, immediate = false) {
+    if (!question || ended) return;
+    setAnswers((current) => ({ ...current, [question.clientAssessmentId]: value }));
+    setSavedNotice("");
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (immediate) void persistAnswer(question.clientAssessmentId, value).catch(() => undefined);
+    else debounceRef.current = setTimeout(() => { void persistAnswer(question.clientAssessmentId, value).catch(() => undefined); }, 500);
+  }
+
+  async function moveTo(index: number) {
+    if (!question || index < 0 || index >= questions.length || saving) return;
+    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
+    try { await persistAnswer(question.clientAssessmentId, answers[question.clientAssessmentId] ?? ""); }
+    catch { return; }
+    setActiveIndex(index);
+  }
+
+  async function submitExam() {
+    if (submitting || ended || !window.confirm("Rendre l’examen maintenant ? Les réponses ne pourront plus être modifiées.")) return;
+    setSubmitting(true); setError("");
+    try {
+      if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
+      for (const [clientAssessmentId, answer] of Object.entries(answers)) {
+        if (answer.trim()) await persistAnswer(clientAssessmentId, answer);
+      }
+      const response = await fetch(`/api/sessions/${sessionId}/finalize-exam`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(190_000) });
+      const result = await response.json().catch(() => null) as { error?: string; status?: string; score?: number; questionCount?: number; answeredCount?: number } | null;
+      if (!response.ok || result?.status !== "ended") throw new Error(result?.error ?? "L’examen n’a pas pu être corrigé. Réessaie.");
+      onEnded({ score: result.score ?? 0, questionCount: result.questionCount ?? questions.length, answeredCount: result.answeredCount ?? Object.values(answers).filter((answer) => Boolean(answer.trim())).length });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "L’examen n’a pas pu être rendu. Réessaie.");
+    } finally { setSubmitting(false); }
+  }
+
+  useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current); }, []);
+
+  if (!question) return <div className="empty-card"><p>Aucune question n’est disponible dans cet examen.</p></div>;
+  const answer = answers[question.clientAssessmentId] ?? "";
+  const selectedOption = /^(?:c’est la |c'est la |la |réponse )?([A-D])$/i.exec(answer.trim())?.[1]?.toUpperCase();
+
+  return <section className="exam-workspace">
+    <div className="exam-question-header"><p className="eyebrow">QUESTION {activeIndex + 1}/{questions.length} · {question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"}</p><strong>{activeIndex + 1}/{questions.length}</strong></div>
+    <article className="exam-question-card">
+      <p className="exam-question-prompt">{question.prompt}</p>
+      {question.options ? <fieldset className="exam-options" disabled={ended || saving || submitting}><legend>Choisis une option</legend>
+        {(["A", "B", "C", "D"] as const).map((key) => <label className="exam-option" key={key}>
+          <input type="radio" name={`exam-${question.clientAssessmentId}`} checked={selectedOption === key} onChange={() => changeAnswer(key, true)} />
+          <span><strong>{key}</strong>{question.options?.[key]}</span>
+        </label>)}
+      </fieldset> : null}
+      <label className="field exam-answer-field"><span>{question.type === "mcq" ? "Ou indique / dicte ta réponse" : "Ta réponse"}</span>
+        <textarea value={answer} maxLength={4_000} rows={question.type === "mcq" ? 2 : 6} disabled={ended || saving || submitting}
+          placeholder={question.type === "mcq" ? "Ex. : c’est la B" : "Rédige ta réponse ici…"}
+          onChange={(event) => changeAnswer(event.currentTarget.value)} />
+      </label>
+      <VoiceDictation disabled={ended || saving || submitting} onTranscription={(text) => changeAnswer(text)} />
+      {savedNotice ? <p role="status" className="form-message">{savedNotice}</p> : null}
+      {error ? <p role="alert" className="form-error">{error}</p> : null}
+      {question.result ? <div className="assessment-result" role="status"><strong>Résultat : {question.result.score}/100</strong><AssessmentResultDetails result={question.result.result} /></div> : null}
+      {question.sources.length ? <details className="message-sources"><summary>Sources du cours ({question.sources.length})</summary><ul>{question.sources.map((source, index) => <li key={index}><code>{JSON.stringify(source)}</code></li>)}</ul></details> : null}
+    </article>
+    <div className="exam-navigation">
+      <button type="button" className="button button-secondary" disabled={activeIndex === 0 || saving || submitting || ended} onClick={() => void moveTo(activeIndex - 1)}>Précédent</button>
+      <button type="button" className="button button-secondary" disabled={activeIndex >= questions.length - 1 || saving || submitting || ended} onClick={() => void moveTo(activeIndex + 1)}>Suivant</button>
+      {!ended ? <button type="button" className="button button-primary" disabled={saving || submitting} onClick={() => void submitExam()}>{submitting ? "Correction…" : "Rendre l’examen"}</button> : null}
+    </div>
+  </section>;
+}
+
+function AssessmentQuestionPanel({ question, sessionId, mode, onSaved }: {
+  question: NonNullable<SessionChatMessage["assessment_question"]>;
+  sessionId: string;
+  mode: string;
+  onSaved: () => void;
+}) {
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState(question.result ?? null);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!answer.trim() || busy || result) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/assess`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientAssessmentId: question.clientAssessmentId, answer }),
+        cache: "no-store", signal: AbortSignal.timeout(95_000),
+      });
+      const data = await response.json().catch(() => null) as { error?: string; score?: number; result?: Record<string, unknown>; status?: string } | null;
+      if (!response.ok) throw new Error(data?.error ?? "La réponse n'a pas pu être évaluée. Réessaie.");
+      if (data?.status === "saved_for_exam") { setError("Réponse enregistrée. La correction sera disponible à la fin de l'examen."); onSaved(); }
+      else if (typeof data?.score === "number" && data.result) {
+        setResult({ score: data.score, result: data.result });
+        onSaved();
+      }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "La correction a échoué. Réessaie."); }
+    finally { setBusy(false); }
+  }
+  return <div className="assessment-question">
+    <p className="eyebrow">{question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"} · {question.concepts.join(", ")}</p>
+    {question.options ? <ol type="A">{(["A", "B", "C", "D"] as const).map((key) => <li key={key}>{question.options?.[key]}</li>)}</ol> : null}
+    {result ? <div className="assessment-result" role="status">
+      <strong>Résultat : {result.score}/100</strong>
+      <AssessmentResultDetails result={result.result} />
+    </div> : <form onSubmit={submit}>
+      <label className="field"><span>Ta réponse</span><textarea value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} maxLength={4_000} rows={3} disabled={busy} /></label>
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      <button className="button button-primary" type="submit" disabled={busy || !answer.trim()}>{busy ? "Correction…" : mode === "examen" ? "Enregistrer ma réponse" : "Répondre"}</button>
+    </form>}
+    {question.sources.length ? <details><summary>Sources du cours ({question.sources.length})</summary><ul>{question.sources.map((source, index) => <li key={index}><code>{JSON.stringify(source)}</code></li>)}</ul></details> : null}
+  </div>;
+}
+
+function AssessmentResultDetails({ result }: { result: Record<string, unknown> }) {
+  const details = Array.isArray(result.criteria) ? result.criteria as { description: string; points: number; maxPoints: number; justification: string; evidence: string }[] : [];
+  return <div className="assessment-result-details">
+    {typeof result.correctOption === "string" ? <p><strong>Bonne réponse : {result.correctOption}</strong>{typeof result.correctText === "string" ? " — " + result.correctText : ""}</p> : null}
+    {typeof result.explanation === "string" ? <p>{result.explanation}</p> : null}
+    {details.map((criterion, index) => <section key={index}>
+      <h4>{criterion.description} · {criterion.points}/{criterion.maxPoints}</h4>
+      <p>{criterion.justification}</p>
+      {criterion.evidence ? <blockquote>« {criterion.evidence} »</blockquote> : null}
+    </section>)}
+    {result.unanswered === true ? <p>Question sans réponse : 0 point.</p> : null}
+  </div>;
 }

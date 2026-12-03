@@ -27,6 +27,8 @@ export function NewSessionForm({
   const router = useRouter();
   const [subjectId, setSubjectId] = useState(initialSubjectId);
   const [mode, setMode] = useState<(typeof modes)[number][0]>("comprendre");
+  const [questionCount, setQuestionCount] = useState(10);
+  const [durationMinutes, setDurationMinutes] = useState(30);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -44,7 +46,7 @@ export function NewSessionForm({
       const response = await fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed.data),
+        body: JSON.stringify({ ...parsed.data, ...(mode === "examen" ? { questionCount, durationMinutes } : {}) }),
         signal: AbortSignal.timeout(135_000),
       });
       const result = await response.json().catch(() => null) as { id?: string; error?: string } | null;
@@ -81,6 +83,11 @@ export function NewSessionForm({
           ))}
         </div>
       </fieldset>
+
+      {mode === "examen" ? <div className="form-grid">
+        <label className="field"><span>Nombre de questions</span><input type="number" min={1} max={50} value={questionCount} onChange={(event) => setQuestionCount(Number(event.currentTarget.value))} /></label>
+        <label className="field"><span>Durée (minutes)</span><input type="number" min={1} max={240} value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.currentTarget.value))} /></label>
+      </div> : null}
 
       {error ? <p className="form-message form-error" role="alert">{error}</p> : null}
       <button className="button button-primary" type="submit" disabled={busy || !subjects.length || !subjectId}>

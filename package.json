@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test test/transcription-filter.test.ts test/speech-text.test.ts test/markdown.test.ts"
+    "test": "node --experimental-strip-types --test test/transcription-filter.test.ts test/speech-text.test.ts test/markdown.test.ts test/assessment.test.ts test/json-extraction.test.ts test/assessment-crypto.test.ts test/exam.test.ts test/groq-rate-limit.test.ts test/exam-preparation.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

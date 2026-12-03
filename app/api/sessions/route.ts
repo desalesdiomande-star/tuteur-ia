@@ -8,6 +8,8 @@ export const maxDuration = 120;
 const inputSchema = z.object({
   subjectId: z.uuid(),
   mode: z.enum(["comprendre", "réviser", "quiz", "examen", "ciblé"]),
+  questionCount: z.number().int().min(1).max(50).optional(),
+  durationMinutes: z.number().int().min(1).max(240).optional(),
 });
 
 function errorJson(error: string, status: number) {
@@ -39,11 +41,17 @@ export async function POST(request: Request) {
     return errorJson("Cette matière n’a pas encore d’espace de cours. Importe d’abord un document PDF.", 409);
   }
 
+  const examSettings = input.data.mode === "examen" ? {
+    questionCount: input.data.questionCount ?? 10,
+    durationMinutes: input.data.durationMinutes ?? 30,
+    preparationStatus: "preparing",
+  } : {};
   const { data: session, error: sessionError } = await supabase.from("review_sessions").insert({
     user_id: userId.data,
     subject_id: subject.id,
     mode: input.data.mode,
     status: "active",
+    ...(input.data.mode === "examen" ? { started_at: null, deadline: null, mode_settings: examSettings } : {}),
   }).select("id").single();
   if (sessionError || !session) return errorJson("La séance n’a pas pu être créée.", 500);
 

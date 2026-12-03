@@ -15,9 +15,9 @@ const modeLabels: Record<string, string> = {
 export default async function SessionsPage() {
   const { supabase, userId } = await getAuthenticatedClient();
   const { data: sessions, error } = await supabase.from("review_sessions")
-    .select("id,subject_id,mode,status,started_at,ended_at")
+    .select("id,subject_id,mode,status,started_at,created_at,ended_at")
     .eq("user_id", userId)
-    .order("started_at", { ascending: false });
+    .order("created_at", { ascending: false });
 
   const subjectIds = [...new Set((sessions ?? []).map((session) => session.subject_id).filter((id): id is string => Boolean(id)))];
   const { data: subjects } = subjectIds.length
@@ -40,7 +40,7 @@ export default async function SessionsPage() {
               <span className={`session-list-mark${session.status === "active" ? " active" : ""}`} aria-hidden="true">◷</span>
               <span className="session-list-main">
                 <strong>{subjectNames.get(session.subject_id ?? "") ?? "Matière supprimée"}</strong>
-                <small>{modeLabels[session.mode] ?? session.mode} · {new Date(session.started_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</small>
+                <small>{modeLabels[session.mode] ?? session.mode} · {new Date(session.started_at ?? session.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</small>
               </span>
               <span className={`session-state${session.status === "active" ? " active" : ""}`}>{session.status === "active" ? "En cours" : "Terminée"}</span>
               <span className="session-list-arrow" aria-hidden="true">↗</span>

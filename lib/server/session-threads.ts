@@ -16,6 +16,7 @@ export type SessionThreadRecord = {
   user_id: string;
   subject_id: string;
   status: string;
+  mode?: string;
   anythingllm_thread_id: string | null;
 };
 

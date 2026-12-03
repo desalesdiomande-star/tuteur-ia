@@ -7,6 +7,9 @@ const MAX_ATTEMPTS = 3;
 const MAX_SESSION_MESSAGES_PER_MINUTE = 10;
 const MAX_TRANSCRIPTIONS_PER_MINUTE = 5;
 const MAX_TTS_REQUESTS_PER_MINUTE = 5;
+const MAX_ASSESSMENTS_PER_MINUTE = 8;
+const MAX_EXAM_QUESTIONS_PER_MINUTE = 50;
+const MAX_EXAM_ANSWERS_PER_MINUTE = 240;
 
 export function consumePdfIngestAttempt(userId: string) {
   return consumeAttempt(`pdf:${userId}`, MAX_ATTEMPTS);
@@ -22,6 +25,18 @@ export function consumeTranscriptionAttempt(userId: string) {
 
 export function consumeTtsAttempt(userId: string) {
   return consumeAttempt(`tts:${userId}`, MAX_TTS_REQUESTS_PER_MINUTE);
+}
+
+export function consumeAssessmentAttempt(userId: string) {
+  return consumeAttempt(`assessment:${userId}`, MAX_ASSESSMENTS_PER_MINUTE);
+}
+
+export function consumeExamQuestionAttempt(userId: string) {
+  return consumeAttempt(`exam-question:${userId}`, MAX_EXAM_QUESTIONS_PER_MINUTE);
+}
+
+export function consumeExamAnswerAttempt(userId: string) {
+  return consumeAttempt(`exam-answer:${userId}`, MAX_EXAM_ANSWERS_PER_MINUTE);
 }
 
 function consumeAttempt(key: string, maxAttempts: number) {

@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { consumeSessionMessageAttempt } from "@/lib/server/rate-limit";
 import type { SessionContextMessage, SessionThreadRecord } from "@/lib/server/session-threads";
 import { createThreadIfMissing as ensureThread } from "@/lib/server/session-threads";
+import { instructionForMode } from "@/lib/tutor/modes";
 
 export const maxDuration = 180;
 
@@ -70,7 +71,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const { data: rawSession, error: sessionError } = await supabase.from("review_sessions")
-    .select("id,user_id,subject_id,status,anythingllm_thread_id")
+    .select("id,user_id,subject_id,status,mode,anythingllm_thread_id")
     .eq("id", sessionId.data)
     .eq("user_id", userId.data)
     .maybeSingle();
@@ -179,7 +180,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const existingThreadSlug = threadSlug;
     let completion: Awaited<ReturnType<typeof chatThread>>;
     try {
-      completion = await chatThread(workspaceSlug, existingThreadSlug, userMessage.content);
+      completion = await chatThread(workspaceSlug, existingThreadSlug, `${instructionForMode(session.mode ?? "comprendre")}\n\nMessage de l'étudiant : ${userMessage.content}`);
     } catch (error) {
       if (!(error instanceof AnythingLLMThreadError) || error.status !== 404) throw error;
       await supabase.from("review_sessions").update({ anythingllm_thread_id: null })
@@ -193,7 +194,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
       const rebuiltThreadSlug = rebuilt.threadSlug;
       threadSlug = rebuiltThreadSlug;
-      completion = await chatThread(workspaceSlug, rebuiltThreadSlug, userMessage.content);
+      completion = await chatThread(workspaceSlug, rebuiltThreadSlug, `${instructionForMode(session.mode ?? "comprendre")}\n\nMessage de l'étudiant : ${userMessage.content}`);
     }
 
     const { data: assistantMessage, error: assistantError } = await supabase.from("messages").insert({

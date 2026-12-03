@@ -7,7 +7,7 @@ const configSchema = z.object({
   apiKey: z.string().trim().min(1),
 });
 
-export type ThreadStep = "création du fil" | "lecture du fil" | "envoi du message" | "réinjection du contexte";
+export type ThreadStep = "création du fil" | "lecture du fil" | "envoi du message" | "réinjection du contexte" | "recherche des passages";
 
 export class AnythingLLMThreadError extends Error {
   constructor(
@@ -302,6 +302,22 @@ export async function getThreadChats(workspaceSlug: string, threadSlug: string) 
   if (!parsed.success) {
     throw new AnythingLLMThreadError(step, 200, "response", "Réponse inattendue à l’étape « lecture du fil » (HTTP 200) : historique JSON invalide.");
   }
+  return parsed.data;
+}
+
+export async function queryWorkspace(workspaceSlug: string, message: string) {
+  const step: ThreadStep = "recherche des passages";
+  const raw = await withTransientRetries(step, () => request(
+    "/workspace/" + pathPart(workspaceSlug) + "/chat",
+    "POST",
+    { message, mode: "query", sessionId: "tuteur-retrieval-" + crypto.randomUUID() },
+    45_000,
+    step,
+  ));
+  const parsed = threadChatSchema.safeParse(raw);
+  if (!parsed.success) throw new AnythingLLMThreadError(step, 200, "response", "Réponse inattendue : le résultat de recherche est invalide.");
+  const unexpected = findUnexpectedSourceField(raw);
+  if (unexpected) throw new AnythingLLMThreadError(step, 200, "response", "Champ de source non reconnu : " + unexpected);
   return parsed.data;
 }
 
