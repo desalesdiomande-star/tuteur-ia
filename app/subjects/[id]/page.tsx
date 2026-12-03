@@ -18,10 +18,12 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
     { data: subject, error: subjectError },
     { data: chapters, error: chaptersError },
     { data: documents, error: documentsError },
+    { data: sessions, error: sessionsError },
   ] = await Promise.all([
     supabase.from("subjects").select("id,name,description,created_at,anythingllm_workspace_slug").eq("id", id).maybeSingle(),
     supabase.from("chapters").select("id,title,order_index,created_at").eq("subject_id", id).order("order_index").order("created_at"),
     supabase.from("documents").select("id,file_name,status,file_size_bytes,created_at,error_message").eq("subject_id", id).order("created_at", { ascending: false }),
+    supabase.from("review_sessions").select("id,mode,status,started_at,ended_at").eq("subject_id", id).order("started_at", { ascending: false }),
   ]);
 
   if (subjectError) return <AppShell><div className="notice notice-error">La matière n’a pas pu être chargée.</div></AppShell>;
@@ -45,6 +47,20 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
               : <DocumentList documents={documents ?? []} subjectId={subject.id} />}
           </div>
         </div>
+      </section>
+
+      <section className="subject-sessions-panel">
+        <div className="section-heading"><div><p className="eyebrow">APPRENTISSAGE GUIDÉ</p><h2>Séances</h2></div><Link className="button button-secondary" href={`/sessions/new?subject=${subject.id}`}>Nouvelle séance <span aria-hidden="true">+</span></Link></div>
+        {sessionsError ? <div className="notice notice-error" role="alert">Les séances n’ont pas pu être chargées.</div>
+          : sessions?.length ? <div className="subject-session-list">{sessions.map((session) => (
+            <Link className="subject-session-row" href={`/sessions/${session.id}`} key={session.id}>
+              <span className="session-list-mark" aria-hidden="true">◷</span>
+              <strong>{session.mode}</strong>
+              <small>{new Date(session.started_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</small>
+              <span className={`session-state${session.status === "active" ? " active" : ""}`}>{session.status === "active" ? "En cours" : "Terminée"}</span>
+            </Link>
+          ))}</div>
+          : <div className="empty-card compact-empty"><span className="empty-icon">◷</span><h2>Aucune séance pour cette matière.</h2><p>Commence une conversation guidée à partir de tes cours.</p></div>}
       </section>
 
       <div className="detail-grid">

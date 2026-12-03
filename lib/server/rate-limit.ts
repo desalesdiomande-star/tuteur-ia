@@ -4,20 +4,29 @@ type RateLimitState = typeof globalThis & {
 
 const WINDOW_MS = 60_000;
 const MAX_ATTEMPTS = 3;
+const MAX_SESSION_MESSAGES_PER_MINUTE = 10;
 
 export function consumePdfIngestAttempt(userId: string) {
+  return consumeAttempt(`pdf:${userId}`, MAX_ATTEMPTS);
+}
+
+export function consumeSessionMessageAttempt(userId: string) {
+  return consumeAttempt(`session:${userId}`, MAX_SESSION_MESSAGES_PER_MINUTE);
+}
+
+function consumeAttempt(key: string, maxAttempts: number) {
   const state = globalThis as RateLimitState;
   const attemptsByUser = state.__pdfIngestAttempts ??= new Map<string, number[]>();
   const now = Date.now();
-  const recentAttempts = (attemptsByUser.get(userId) ?? []).filter((time) => now - time < WINDOW_MS);
+  const recentAttempts = (attemptsByUser.get(key) ?? []).filter((time) => now - time < WINDOW_MS);
 
-  if (recentAttempts.length >= MAX_ATTEMPTS) {
-    attemptsByUser.set(userId, recentAttempts);
+  if (recentAttempts.length >= maxAttempts) {
+    attemptsByUser.set(key, recentAttempts);
     return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((WINDOW_MS - (now - recentAttempts[0]!)) / 1000)) };
   }
 
   recentAttempts.push(now);
-  attemptsByUser.set(userId, recentAttempts);
+  attemptsByUser.set(key, recentAttempts);
 
   if (attemptsByUser.size > 1000) {
     for (const [key, values] of attemptsByUser) {

@@ -18,6 +18,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link className="nav-link" href="/subjects">
             <span className="nav-icon">▤</span> Mes matières
           </Link>
+          <Link className="nav-link" href="/sessions">
+            <span className="nav-icon">◷</span> Mes séances
+          </Link>
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-note">
@@ -37,6 +40,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <nav aria-label="Navigation mobile">
             <Link href="/">Accueil</Link>
             <Link href="/subjects">Matières</Link>
+            <Link href="/sessions">Séances</Link>
             <form action={signOut}><button type="submit" aria-label="Se déconnecter">Sortir</button></form>
           </nav>
         </header>

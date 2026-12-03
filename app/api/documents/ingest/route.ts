@@ -6,7 +6,7 @@ import {
   AnythingLLMFailure,
   anythingRequest,
   safeAnythingLLMResponseMessage,
-} from "@/lib/server/anythingllm";
+} from "@/lib/anythingllm/threads";
 import { consumePdfIngestAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
