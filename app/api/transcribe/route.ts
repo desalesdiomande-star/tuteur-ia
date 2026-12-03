@@ -30,32 +30,32 @@ export async function POST(request: Request) {
 
   const { data: profile, error: profileError } = await supabase.from("profiles")
     .select("voice_transcription_consent").eq("user_id", userId.data).maybeSingle();
-  if (profileError) return fail("Le consentement vocal nâ€™a pas pu Ãªtre vÃ©rifiÃ©.", 500);
-  if (profile?.voice_transcription_consent !== true) return fail("Donne ton accord dans les paramÃ¨tres avant dâ€™utiliser la saisie vocale.", 403);
+  if (profileError) return fail("Le consentement vocal n’a pas pu être vérifié.", 500);
+  if (profile?.voice_transcription_consent !== true) return fail("Donne ton accord dans les paramètres avant d’utiliser la saisie vocale.", 403);
 
   const rate = consumeTranscriptionAttempt(userId.data);
-  if (!rate.allowed) return fail("Trop de transcriptions en peu de temps. RÃ©essaie dans une minute.", 429, { "Retry-After": String(rate.retryAfterSeconds) });
+  if (!rate.allowed) return fail("Trop de transcriptions en peu de temps. Réessaie dans une minute.", 429, { "Retry-After": String(rate.retryAfterSeconds) });
 
   const contentLength = Number(request.headers.get("content-length") ?? 0);
-  if (contentLength > MAX_AUDIO_BYTES + 64 * 1024) return fail("Lâ€™audio dÃ©passe la taille maximale de 4 Mo.", 413);
+  if (contentLength > MAX_AUDIO_BYTES + 64 * 1024) return fail("L’audio dépasse la taille maximale de 4 Mo.", 413);
 
   let form: FormData;
   try {
     form = await request.formData();
   } catch {
-    return fail("Le fichier audio nâ€™a pas pu Ãªtre lu.", 400);
+    return fail("Le fichier audio n’a pas pu être lu.", 400);
   }
   const file = form.get("audio");
   if (!(file instanceof File)) return fail("Fichier audio manquant.", 400);
   if (file.size < 1) return fail("Le fichier audio est vide.", 400);
-  if (file.size > MAX_AUDIO_BYTES) return fail("Lâ€™audio dÃ©passe la taille maximale de 4 Mo.", 413);
+  if (file.size > MAX_AUDIO_BYTES) return fail("L’audio dépasse la taille maximale de 4 Mo.", 413);
 
   const mime = file.type.split(";")[0]?.trim().toLowerCase();
   const allowedMime = mime === "audio/webm" || mime === "audio/mp4";
   if (!allowedMime) return fail("Format audio non pris en charge. Utilise WebM/Opus ou MP4.", 415);
 
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return fail("Le service de transcription nâ€™est pas configurÃ© cÃ´tÃ© serveur.", 503);
+  if (!apiKey) return fail("Le service de transcription n’est pas configuré côté serveur.", 503);
 
   const upstream = new FormData();
   upstream.append("file", file, mime === "audio/mp4" ? "recording.mp4" : "recording.webm");
@@ -74,22 +74,22 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(TRANSCRIPTION_TIMEOUT_MS),
     });
   } catch (error) {
-    if (error instanceof Error && error.name === "TimeoutError") return fail("La transcription a dÃ©passÃ© le dÃ©lai. RÃ©essaie.", 504);
-    return fail("Le service de transcription est injoignable. RÃ©essaie plus tard.", 502);
+    if (error instanceof Error && error.name === "TimeoutError") return fail("La transcription a dépassé le délai. Réessaie.", 504);
+    return fail("Le service de transcription est injoignable. Réessaie plus tard.", 502);
   }
 
-  if (response.status === 429) return fail("Le quota de transcription est temporairement atteint. RÃ©essaie plus tard.", 429);
-  if (response.status >= 500) return fail("Le service de transcription rencontre une erreur. RÃ©essaie plus tard.", 502);
-  if (!response.ok) return fail("La transcription a Ã©tÃ© refusÃ©e. VÃ©rifie le fichier puis rÃ©essaie.", 502);
+  if (response.status === 429) return fail("Le quota de transcription est temporairement atteint. Réessaie plus tard.", 429);
+  if (response.status >= 500) return fail("Le service de transcription rencontre une erreur. Réessaie plus tard.", 502);
+  if (!response.ok) return fail("La transcription a été refusée. Vérifie le fichier puis réessaie.", 502);
 
   let raw: unknown;
   try {
     raw = await response.json();
   } catch {
-    return fail("La rÃ©ponse de transcription est invalide.", 502);
+    return fail("La réponse de transcription est invalide.", 502);
   }
   const parsed = resultSchema.safeParse(raw);
-  if (!parsed.success) return fail("La rÃ©ponse de transcription est invalide.", 502);
+  if (!parsed.success) return fail("La réponse de transcription est invalide.", 502);
 
   const text = parsed.data.text.trim();
   const segments = parsed.data.segments ?? [];

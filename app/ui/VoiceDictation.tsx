@@ -46,11 +46,11 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
   async function beginRecording() {
     setMessage("");
     if (!window.isSecureContext) {
-      setMessage("Le micro nÃ©cessite une connexion sÃ©curisÃ©e (HTTPS). Tu peux toujours Ã©crire ta question.");
+      setMessage("Le micro nécessite une connexion sécurisée (HTTPS). Tu peux toujours écrire ta question.");
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setMessage("Ce navigateur ne permet pas lâ€™enregistrement vocal. Tu peux Ã©crire ta question.");
+      setMessage("Ce navigateur ne permet pas l’enregistrement vocal. Tu peux écrire ta question.");
       return;
     }
 
@@ -58,7 +58,7 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      setMessage("Le micro est indisponible ou son accÃ¨s a Ã©tÃ© refusÃ©. Tu peux Ã©crire ta question.");
+      setMessage("Le micro est indisponible ou son accès a été refusé. Tu peux écrire ta question.");
       return;
     }
     if (!mountedRef.current) {
@@ -70,7 +70,7 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
       .find((type) => MediaRecorder.isTypeSupported(type));
     if (!mimeType) {
       stream.getTracks().forEach((track) => track.stop());
-      setMessage("Le format dâ€™enregistrement nâ€™est pas pris en charge par ce navigateur. Tu peux Ã©crire ta question.");
+      setMessage("Le format d’enregistrement n’est pas pris en charge par ce navigateur. Tu peux écrire ta question.");
       return;
     }
 
@@ -137,7 +137,7 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
         }
 
         if (duration < 1 && spokenDurationSeconds >= 0.5) {
-          setMessage("Lâ€™enregistrement doit durer au moins une seconde.");
+          setMessage("L’enregistrement doit durer au moins une seconde.");
           return;
         }
         if (spokenDurationSeconds < 0.5) {
@@ -158,7 +158,7 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
       timerRef.current = window.setTimeout(tick, 200);
     } catch {
       stream.getTracks().forEach((track) => track.stop());
-      setMessage("Lâ€™enregistrement nâ€™a pas pu dÃ©marrer. Tu peux Ã©crire ta question.");
+      setMessage("L’enregistrement n’a pas pu démarrer. Tu peux écrire ta question.");
     }
   }
 
@@ -173,7 +173,7 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
 
   async function transcribe(blob: Blob, mimeType: string) {
     setWorking(true);
-    setMessage("Transcription en coursâ€¦");
+    setMessage("Transcription en cours…");
     const controller = new AbortController();
     transcribeAbortRef.current = controller;
     try {
@@ -188,13 +188,13 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
       });
       const result = await response.json().catch(() => null) as { error?: string; message?: string; text?: string } | null;
       if (!response.ok || !result?.text) {
-        setMessage(result?.message ?? result?.error ?? "La transcription a Ã©chouÃ©. Tu peux Ã©crire ta question.");
+        setMessage(result?.message ?? result?.error ?? "La transcription a échoué. Tu peux écrire ta question.");
         return;
       }
       onTranscription(result.text);
-      setMessage("Transcription prÃªte. Relis et modifie le texte avant de cliquer sur Envoyer.");
+      setMessage("Transcription prête. Relis et modifie le texte avant de cliquer sur Envoyer.");
     } catch {
-      setMessage("Le dÃ©lai de transcription est dÃ©passÃ©. Tu peux rÃ©essayer ou Ã©crire ta question.");
+      setMessage("Le délai de transcription est dépassé. Tu peux réessayer ou écrire ta question.");
     } finally {
       // The recording remains only in memory and is released as soon as the request finishes.
       blob = new Blob();
@@ -215,7 +215,7 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
     try {
       const response = await fetch("/api/profile/voice-consent", { cache: "no-store" });
       const result = await response.json() as { consent?: boolean; error?: string };
-      if (!response.ok) throw new Error(result.error ?? "Le consentement nâ€™a pas pu Ãªtre vÃ©rifiÃ©.");
+      if (!response.ok) throw new Error(result.error ?? "Le consentement n’a pas pu être vérifié.");
       setConsent(result.consent === true);
       if (result.consent) {
         setWorking(true);
@@ -225,7 +225,7 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
         setConfirmConsent(true);
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Le consentement nâ€™a pas pu Ãªtre vÃ©rifiÃ©.");
+      setMessage(error instanceof Error ? error.message : "Le consentement n’a pas pu être vérifié.");
     }
   }
 
@@ -239,11 +239,11 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
         body: JSON.stringify({ consent: true }),
       });
       const result = await response.json() as { consent?: boolean; error?: string };
-      if (!response.ok || result.consent !== true) throw new Error(result.error ?? "Le consentement nâ€™a pas pu Ãªtre enregistrÃ©.");
+      if (!response.ok || result.consent !== true) throw new Error(result.error ?? "Le consentement n’a pas pu être enregistré.");
       setConsent(true);
       await beginRecording();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Le consentement nâ€™a pas pu Ãªtre enregistrÃ©.");
+      setMessage(error instanceof Error ? error.message : "Le consentement n’a pas pu être enregistré.");
     } finally {
       setWorking(false);
     }
@@ -253,12 +253,12 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
     <div className="voice-controls">
       {recording ? (
         <div className="voice-recording-controls">
-          <span className="voice-recording-indicator" role="status">Enregistrement Â· {String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")} / 01:30</span>
-          <button className="button button-secondary voice-button" type="button" onClick={stopRecording}>ArrÃªter</button>
+          <span className="voice-recording-indicator" role="status">Enregistrement · {String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")} / 01:30</span>
+          <button className="button button-secondary voice-button" type="button" onClick={stopRecording}>Arrêter</button>
         </div>
       ) : (
-        <button className="button button-secondary voice-button" type="button" disabled={disabled || working} onClick={() => void requestRecording()} aria-label="Saisir une question Ã  la voix">
-          {working ? "PrÃ©parationâ€¦" : "ðŸŽ™ Saisie vocale"}
+        <button className="button button-secondary voice-button" type="button" disabled={disabled || working} onClick={() => void requestRecording()} aria-label="Saisir une question à la voix">
+          {working ? "Préparation…" : <><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none"><rect x="7" y="2.5" width="6" height="10" rx="3" stroke="currentColor" strokeWidth="1.6"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v3m-3 0h6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>Saisie vocale</>}
         </button>
       )}
       {message ? <p className="voice-message" role="status">{message}</p> : null}
@@ -266,10 +266,10 @@ export function VoiceDictation({ disabled, onTranscription }: { disabled: boolea
         <div className="voice-consent-backdrop" role="presentation">
           <section className="voice-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="voice-consent-title">
             <h2 id="voice-consent-title">Autoriser la transcription vocale ?</h2>
-            <p>Ton audio sera envoyÃ© Ã  Groq pour Ãªtre transcrit, puis supprimÃ©. Il nâ€™est pas conservÃ© dans ton compte.</p>
+            <p>Ton audio sera envoyé à Groq pour être transcrit, puis supprimé. Il n’est pas conservé dans ton compte.</p>
             <div>
               <button className="button button-secondary" type="button" onClick={() => setConfirmConsent(false)}>Pas maintenant</button>
-              <button className="button button-primary" type="button" disabled={working} onClick={() => void acceptConsent()}>Jâ€™accepte et continuer</button>
+              <button className="button button-primary" type="button" disabled={working} onClick={() => void acceptConsent()}>J’accepte et continuer</button>
             </div>
           </section>
         </div>

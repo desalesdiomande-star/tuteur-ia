@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { VoiceDictation } from "@/app/ui/VoiceDictation";
+import { TutorMarkdown } from "@/app/ui/TutorMarkdown";
+import { useTutorSpeech } from "@/app/ui/useTutorSpeech";
 
 export type SessionChatMessage = {
   id: string;
@@ -15,6 +17,21 @@ export type SessionChatMessage = {
 };
 
 type PendingMessage = { clientMessageId: string; message: string };
+const AUTO_PLAY_KEY = "tuteur:lecture-automatique";
+let memoryAutoPlay = false;
+
+function readAutoPlayPreference() {
+  try { return window.localStorage.getItem(AUTO_PLAY_KEY) === "true"; } catch { return memoryAutoPlay; }
+}
+
+function subscribeAutoPlay(listener: () => void) {
+  window.addEventListener("storage", listener);
+  window.addEventListener(AUTO_PLAY_KEY, listener);
+  return () => {
+    window.removeEventListener("storage", listener);
+    window.removeEventListener(AUTO_PLAY_KEY, listener);
+  };
+}
 
 function lastUnansweredMessage(messages: SessionChatMessage[]): PendingMessage | null {
   const last = messages.at(-1);
@@ -40,7 +57,19 @@ export function SessionChat({
   const [error, setError] = useState("");
   const [retryMessage, setRetryMessage] = useState<PendingMessage | null>(() => lastUnansweredMessage(initialMessages));
   const [resumeAttempt, setResumeAttempt] = useState(0);
+  const autoPlay = useSyncExternalStore(subscribeAutoPlay, readAutoPlayPreference, () => false);
+  const autoPlayRef = useRef(autoPlay);
+  const speech = useTutorSpeech();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => { autoPlayRef.current = autoPlay; }, [autoPlay]);
+
+  function changeAutoPlay(enabled: boolean) {
+    memoryAutoPlay = enabled;
+    autoPlayRef.current = enabled;
+    try { window.localStorage.setItem(AUTO_PLAY_KEY, String(enabled)); } catch { /* Session preference stays in memory. */ }
+    window.dispatchEvent(new Event(AUTO_PLAY_KEY));
+  }
 
   useEffect(() => {
     if (initiallyEnded) return;
@@ -123,6 +152,7 @@ export function SessionChat({
       });
       setRetryMessage(null);
       setDraft("");
+      if (autoPlayRef.current) void speech.play(result.assistantMessage.id, result.assistantMessage.content);
       router.refresh();
     } catch {
       setError("Le délai de réponse est dépassé. Ton message est conservé ; clique sur Réessayer.");
@@ -137,6 +167,7 @@ export function SessionChat({
     event.preventDefault();
     const message = draft.trim();
     if (!message || !ready || ended || busy) return;
+    if (autoPlayRef.current) speech.unlockAudio();
     void send({ clientMessageId: crypto.randomUUID(), message });
   }
 
@@ -166,6 +197,7 @@ export function SessionChat({
     <section className="session-workspace">
       <div className="session-chat-topbar">
         <div><span className={`session-connection-dot${ready ? " online" : ""}`} /><span>{ended ? "Lecture seule" : ready ? "Tuteur connecté" : "Connexion au tuteur"}</span></div>
+        <label className="session-autoplay-option"><input type="checkbox" checked={autoPlay} onChange={(event) => changeAutoPlay(event.currentTarget.checked)} /> Lecture automatique</label>
         {!ended ? <button className="button button-secondary session-end-button" type="button" disabled={busy} onClick={endSession}>{busy ? "Patiente…" : "Terminer la séance"}</button> : null}
       </div>
 
@@ -181,7 +213,23 @@ export function SessionChat({
         {messages.length ? messages.map((message) => (
           <article className={`session-message message-${message.role}`} key={message.id}>
             <div className="session-message-label">{message.role === "user" ? "Vous" : "Tuteur"}</div>
-            <p>{message.content}</p>
+            {message.role === "assistant" ? <TutorMarkdown content={message.content} /> : <p>{message.content}</p>}
+            {message.role === "assistant" ? (
+              <div className="tutor-speech-controls">
+                {speech.activeMessageId === message.id && speech.status !== "error" ? (
+                  <>
+                    <span role="status">{speech.status === "loading" ? "Préparation audio…" : `${speech.engineLabel} · ${speech.status === "paused" ? "en pause" : "lecture en cours"}`}</span>
+                    {speech.status === "playing" ? <button type="button" onClick={speech.pause}>Pause</button> : null}
+                    {speech.status === "paused" ? <button type="button" onClick={speech.resume}>Reprendre</button> : null}
+                    <button type="button" onClick={speech.stop}>Arrêter</button>
+                  </>
+                ) : <button type="button" onClick={() => void speech.play(message.id, message.content)}>
+                  <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none"><path d="M3.5 8v4h3l4 3V5l-4 3h-3Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/><path d="M13 7a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
+                  Écouter
+                </button>}
+                {speech.activeMessageId === message.id && speech.error ? <span className="tutor-speech-error" role="alert">{speech.error}</span> : null}
+              </div>
+            ) : null}
             {message.role === "assistant" && message.sources.length ? (
               <details className="message-sources">
                 <summary>{message.sources.length} source{message.sources.length === 1 ? "" : "s"} retournée{message.sources.length === 1 ? "" : "s"}</summary>

@@ -6,6 +6,7 @@ const WINDOW_MS = 60_000;
 const MAX_ATTEMPTS = 3;
 const MAX_SESSION_MESSAGES_PER_MINUTE = 10;
 const MAX_TRANSCRIPTIONS_PER_MINUTE = 5;
+const MAX_TTS_REQUESTS_PER_MINUTE = 5;
 
 export function consumePdfIngestAttempt(userId: string) {
   return consumeAttempt(`pdf:${userId}`, MAX_ATTEMPTS);
@@ -17,6 +18,10 @@ export function consumeSessionMessageAttempt(userId: string) {
 
 export function consumeTranscriptionAttempt(userId: string) {
   return consumeAttempt(`transcription:${userId}`, MAX_TRANSCRIPTIONS_PER_MINUTE);
+}
+
+export function consumeTtsAttempt(userId: string) {
+  return consumeAttempt(`tts:${userId}`, MAX_TTS_REQUESTS_PER_MINUTE);
 }
 
 function consumeAttempt(key: string, maxAttempts: number) {
