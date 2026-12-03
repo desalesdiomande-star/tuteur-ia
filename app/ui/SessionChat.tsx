@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { VoiceDictation } from "@/app/ui/VoiceDictation";
 
 export type SessionChatMessage = {
   id: string;
@@ -216,6 +217,7 @@ export function SessionChat({
             disabled={!ready || busy || Boolean(retryMessage)}
             onChange={(event) => setDraft(event.currentTarget.value)}
           />
+          <VoiceDictation disabled={!ready || busy || Boolean(retryMessage)} onTranscription={setDraft} />
           <div><small>{draft.length}/4000</small><button className="button button-primary" type="submit" disabled={!ready || busy || Boolean(retryMessage) || !draft.trim()}>{busy ? "Envoi…" : "Envoyer"} <span aria-hidden="true">↑</span></button></div>
         </form>
       ) : null}
