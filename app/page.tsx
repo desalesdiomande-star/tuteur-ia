@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AppShell } from "@/app/ui/AppShell";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 
-export const instant = false;
+export const dynamic = "force-dynamic";
 
 const statistics = [
   { key: "subjects", label: "Matières", caption: "Vos domaines d’étude", icon: "▤", color: "mint" },

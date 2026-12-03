@@ -4,17 +4,24 @@ import { z } from "zod";
 import { AppShell } from "@/app/ui/AppShell";
 import { ChapterForm, DeleteChapterForm } from "@/app/ui/ChapterForms";
 import { DeleteSubjectForm, SubjectForm } from "@/app/ui/SubjectForms";
+import { DocumentList } from "@/app/ui/DocumentList";
+import { PdfUploader } from "@/app/ui/PdfUploader";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 
-export const instant = false;
+export const dynamic = "force-dynamic";
 
 export default async function SubjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
-  const { supabase } = await getAuthenticatedClient();
-  const [{ data: subject, error: subjectError }, { data: chapters, error: chaptersError }] = await Promise.all([
-    supabase.from("subjects").select("id,name,description,created_at").eq("id", id).maybeSingle(),
+  const { supabase, userId } = await getAuthenticatedClient();
+  const [
+    { data: subject, error: subjectError },
+    { data: chapters, error: chaptersError },
+    { data: documents, error: documentsError },
+  ] = await Promise.all([
+    supabase.from("subjects").select("id,name,description,created_at,anythingllm_workspace_slug").eq("id", id).maybeSingle(),
     supabase.from("chapters").select("id,title,order_index,created_at").eq("subject_id", id).order("order_index").order("created_at"),
+    supabase.from("documents").select("id,file_name,status,file_size_bytes,created_at,error_message").eq("subject_id", id).order("created_at", { ascending: false }),
   ]);
 
   if (subjectError) return <AppShell><div className="notice notice-error">La matière n’a pas pu être chargée.</div></AppShell>;
@@ -27,6 +34,18 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
         <div><p className="eyebrow">MATIÈRE</p><h1>{subject.name}</h1><p className="page-intro">{subject.description || "Ajoutez des chapitres pour structurer cette matière."}</p></div>
         <span className="detail-symbol" aria-hidden="true">✳</span>
       </div>
+
+      <section className="documents-panel">
+        <div className="section-heading"><div><p className="eyebrow">VOS SUPPORTS</p><h2>Documents PDF</h2></div><span className="count-pill">{documentsError ? "—" : documents?.length ?? 0}</span></div>
+        <div className="document-upload-layout">
+          <div className="document-upload-card"><PdfUploader subjectId={subject.id} userId={userId} /></div>
+          <div className="document-list-wrap">
+            {documentsError
+              ? <div className="notice notice-error" role="alert">Les documents n’ont pas pu être chargés.</div>
+              : <DocumentList documents={documents ?? []} subjectId={subject.id} />}
+          </div>
+        </div>
+      </section>
 
       <div className="detail-grid">
         <section className="detail-section">

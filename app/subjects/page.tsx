@@ -3,7 +3,7 @@ import { AppShell } from "@/app/ui/AppShell";
 import { SubjectForm } from "@/app/ui/SubjectForms";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 
-export const instant = false;
+export const dynamic = "force-dynamic";
 
 export default async function SubjectsPage() {
   const { supabase } = await getAuthenticatedClient();
