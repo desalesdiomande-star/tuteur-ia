@@ -1,16 +1,11 @@
 import Link from "next/link";
 import { AppShell } from "@/app/ui/AppShell";
+import { MODE_RULES, isTutorMode } from "@/lib/tutor/modes";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 
 export const dynamic = "force-dynamic";
 
-const modeLabels: Record<string, string> = {
-  comprendre: "Comprendre",
-  réviser: "Réviser",
-  quiz: "Quiz",
-  examen: "Examen",
-  ciblé: "Ciblé",
-};
+const modeLabel = (mode: string) => (isTutorMode(mode) ? MODE_RULES[mode].label : mode);
 
 export default async function SessionsPage() {
   const { supabase, userId } = await getAuthenticatedClient();
@@ -40,7 +35,7 @@ export default async function SessionsPage() {
               <span className={`session-list-mark${session.status === "active" ? " active" : ""}`} aria-hidden="true">◷</span>
               <span className="session-list-main">
                 <strong>{subjectNames.get(session.subject_id ?? "") ?? "Matière supprimée"}</strong>
-                <small>{modeLabels[session.mode] ?? session.mode} · {new Date(session.started_at ?? session.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</small>
+                <small>{modeLabel(session.mode)} · {new Date(session.started_at ?? session.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</small>
               </span>
               <span className={`session-state${session.status === "active" ? " active" : ""}`}>{session.status === "active" ? "En cours" : "Terminée"}</span>
               <span className="session-list-arrow" aria-hidden="true">↗</span>

@@ -3,19 +3,14 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
+import { MODE_RULES, TUTOR_MODES, type TutorMode } from "@/lib/tutor/modes";
 
 const formSchema = z.object({
   subjectId: z.uuid("Choisis une matière."),
-  mode: z.enum(["comprendre", "réviser", "quiz", "examen", "ciblé"]),
+  mode: z.enum(TUTOR_MODES),
 });
 
-const modes = [
-  ["comprendre", "Comprendre", "Reprendre une notion étape par étape."],
-  ["réviser", "Réviser", "Revoir les idées essentielles de tes cours."],
-  ["quiz", "Quiz", "T’entraîner avec des questions courtes."],
-  ["examen", "Examen", "Simuler des questions d’évaluation."],
-  ["ciblé", "Ciblé", "Travailler un point précis."],
-] as const;
+const modes = TUTOR_MODES.map((mode) => [mode, MODE_RULES[mode].label, MODE_RULES[mode].description] as const);
 
 export function NewSessionForm({
   subjects,
@@ -26,7 +21,7 @@ export function NewSessionForm({
 }) {
   const router = useRouter();
   const [subjectId, setSubjectId] = useState(initialSubjectId);
-  const [mode, setMode] = useState<(typeof modes)[number][0]>("comprendre");
+  const [mode, setMode] = useState<TutorMode>("comprendre");
   const [questionCount, setQuestionCount] = useState(10);
   const [durationMinutes, setDurationMinutes] = useState(30);
   const [busy, setBusy] = useState(false);
@@ -49,9 +44,9 @@ export function NewSessionForm({
         body: JSON.stringify({ ...parsed.data, ...(mode === "examen" ? { questionCount, durationMinutes } : {}) }),
         signal: AbortSignal.timeout(135_000),
       });
-      const result = await response.json().catch(() => null) as { id?: string; error?: string } | null;
+      const result = await response.json().catch(() => null) as { id?: string; error?: string; message?: string } | null;
       if (!response.ok || !result?.id) {
-        setError(result?.error ?? "La séance n’a pas pu être créée. Réessaie.");
+        setError(result?.message ?? result?.error ?? "La séance n’a pas pu être créée. Réessaie.");
         return;
       }
       router.push(`/sessions/${result.id}`);

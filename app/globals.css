@@ -529,3 +529,43 @@ body { background: var(--paper); color: var(--ink); }
   .mobile-header nav a:first-child { display: none; }
   .mobile-challenge { width: 27px; flex-basis: 27px; }
 }
+
+/* Échelle de texte homogène des séances : lecture 14 px, secondaire 12 px, étiquettes 11 px. */
+.session-workspace { --session-text: 14px; --session-small: 12px; --session-label: 11px; }
+.session-message p, .tutor-markdown, .tutor-markdown h4, .session-composer textarea, .exam-option, .exam-answer-field textarea,
+.assessment-question, .assessment-question textarea, .assessment-result-details, .assessment-result-details h4 { font-size: var(--session-text); }
+.tutor-markdown h3 { font-size: 15px; }
+.tutor-markdown h2 { font-size: 17px; }
+.tutor-markdown pre, .tutor-markdown :not(pre) > code { font-size: 13px; }
+.message-sources, .session-notice, .session-error, .session-thinking, .session-retry-panel, .session-chat-topbar > div,
+.session-autoplay-option, .session-composer small, .tutor-speech-controls button, .tutor-speech-controls span, .voice-message,
+.session-workspace .form-error, .session-workspace .form-message, .exam-options legend { font-size: var(--session-small); }
+.session-message-label, .session-workspace .eyebrow { font-size: var(--session-label); }
+.session-end-button, .session-composer .button, .session-retry-panel .button, .voice-button { font-size: var(--session-small); }
+.exam-question-prompt { font-size: clamp(16px, 2vw, 19px); }
+
+/* Section unique de sources : titre du document + extrait. */
+.message-sources ol { display: grid; gap: 8px; margin: 8px 0 0; padding-left: 20px; }
+.message-sources li strong { display: block; color: #4f4d44; overflow-wrap: anywhere; }
+.message-sources li p { margin: 3px 0 0; color: #66645b; font-size: var(--session-small); line-height: 1.55; white-space: normal; }
+
+/* Questions notées hors examen : options A–D cliquables. */
+.assessment-question { display: grid; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e2dfd5; }
+.assessment-question .eyebrow { margin: 0; }
+.assessment-question form { display: grid; gap: 8px; }
+.assessment-question textarea { width: 100%; padding: 9px 10px; border: 1px solid #e2dfd5; border-radius: 8px; background: #fffefa; font-family: inherit; }
+.mcq-options { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.mcq-option { display: flex; width: 100%; align-items: flex-start; gap: 10px; padding: 9px 11px; border: 1px solid #e2dfd5; border-radius: 9px; background: #fffefa; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mcq-option strong { flex: 0 0 auto; color: #725b00; }
+.mcq-option.selected { border-color: #c09d00; background: #fff9dd; }
+.mcq-option:disabled { cursor: default; opacity: .85; }
+.assessment-result { display: grid; gap: 8px; padding: 10px 12px; border-radius: 9px; background: #f1f6ef; }
+.assessment-result-details { display: grid; gap: 8px; }
+.assessment-result-details section h4 { margin: 0 0 3px; }
+.assessment-result-details p { margin: 0; white-space: normal; }
+.assessment-result-details blockquote { margin: 4px 0 0; padding: 5px 9px; border-left: 3px solid #9cc0a6; color: #4f5d55; }
+
+@media (max-width: 650px) {
+  /* 16 px évite le zoom automatique des champs sur iOS. */
+  .session-composer textarea, .assessment-question textarea, .exam-answer-field textarea { font-size: 16px; }
+}

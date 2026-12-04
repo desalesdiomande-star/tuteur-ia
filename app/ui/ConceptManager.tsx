@@ -51,6 +51,18 @@ export function ConceptManager({ subjectId, userId, chapters, documents, initial
     setEditingId(null);
   }
 
+  /** Efface l'erreur d'une proposition dès que son rattachement change. Renvoie false pour s'enchaîner avec ||. */
+  function clearProposalError(index: number): false {
+    setProposalStates((states) => {
+      if (states[index]?.status !== "error") return states;
+      const next = { ...states };
+      delete next[index];
+      return next;
+    });
+    setError("");
+    return false;
+  }
+
   function updateConceptList(concept: Omit<Concept, "documentIds">, linkedDocuments: string[]) {
     setConcepts((items) => [
       ...items.filter((item) => item.id !== concept.id),
@@ -74,9 +86,10 @@ export function ConceptManager({ subjectId, userId, chapters, documents, initial
     });
     const result = await response.json().catch(() => null) as {
       error?: string;
+      message?: string;
       concept?: { id: string; title: string; description: string | null; chapter_id: string | null; document_ids: string[] };
     } | null;
-    if (!response.ok || !result?.concept) throw new Error(result?.error ?? "L’enregistrement du concept a échoué.");
+    if (!response.ok || !result?.concept) throw new Error(result?.message ?? result?.error ?? "L’enregistrement du concept a échoué.");
     updateConceptList({
       id: result.concept.id,
       title: result.concept.title,
@@ -143,7 +156,8 @@ export function ConceptManager({ subjectId, userId, chapters, documents, initial
         signal: AbortSignal.timeout(155_000),
       });
       const result = await response.json().catch(() => null) as unknown;
-      if (!response.ok) throw new Error((result as { error?: string } | null)?.error ?? "La recherche de concepts a échoué.");
+      const failure = result as { error?: string; message?: string } | null;
+      if (!response.ok) throw new Error(failure?.message ?? failure?.error ?? "La recherche de concepts a échoué.");
       const parsed = proposalsSchema.safeParse(result);
       if (!parsed.success) throw new Error("Les propositions reçues n’ont pas le format attendu.");
       setProposals(parsed.data.concepts);
@@ -162,6 +176,21 @@ export function ConceptManager({ subjectId, userId, chapters, documents, initial
 
   async function saveSelectedProposals() {
     if (busy) return;
+    // Vérification avant tout envoi : chaque proposition retenue doit avoir un chapitre ou un document.
+    const incomplete = selected.filter((index) => {
+      const choices = proposalChoices[index];
+      return !choices || (!choices.chapterId && choices.documentIds.length === 0);
+    });
+    if (incomplete.length) {
+      setProposalStates((states) => ({
+        ...states,
+        ...Object.fromEntries(incomplete.map((index) => [index, { status: "error" as const, message: "Choisis un chapitre ou au moins un document avant de valider." }])),
+      }));
+      setError(incomplete.length === 1
+        ? "Une proposition sélectionnée n’est rattachée à aucun chapitre ni document."
+        : `${incomplete.length} propositions sélectionnées ne sont rattachées à aucun chapitre ni document.`);
+      return;
+    }
     setBusy(true);
     setError("");
     for (const index of selected) {
@@ -196,7 +225,7 @@ export function ConceptManager({ subjectId, userId, chapters, documents, initial
     {!concepts.length ? <div className="empty-card compact-empty"><h3>Aucun concept pour cette matière.</h3><p>Ajoute une notion ou demande des propositions tirées des cours.</p></div> : (
       <ul className="concept-list">{concepts.map((concept) => <li key={concept.id}>
         <div><strong>{concept.title}</strong>{concept.description ? <p>{concept.description}</p> : null}
-          <small>{chapters.find((chapter) => chapter.id === concept.chapter_id)?.title ?? "Sans chapitre"} · {concept.documentIds.length} document(s)</small>
+          <small>{chapters.find((chapter) => chapter.id === concept.chapter_id)?.title ?? "Sans chapitre"} · {concept.documentIds.length <= 1 ? `${concept.documentIds.length} document lié` : `${concept.documentIds.length} documents liés`}</small>
         </div>
         <button type="button" className="text-link" onClick={() => editConcept(concept)}>Modifier</button>
         <button type="button" className="text-link" onClick={() => void removeConcept(concept.id)}>Supprimer</button>
@@ -242,13 +271,13 @@ export function ConceptManager({ subjectId, userId, chapters, documents, initial
           </label>
           <small className="concept-proposal-source">Source retrouvée : {proposal.sourceTitles.join(", ")}</small>
           <label className="field"><span>Chapitre (facultatif)</span><select value={choices.chapterId}
-            onChange={(event) => setProposalChoices((items) => ({ ...items, [index]: { ...choices, chapterId: event.currentTarget.value } }))}>
+            onChange={(event) => { const chapterId = event.currentTarget.value; clearProposalError(index); setProposalChoices((items) => ({ ...items, [index]: { ...choices, chapterId } })); }}>
             <option value="">Sans chapitre</option>{chapters.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}
           </select></label>
           <fieldset className="field concept-document-options"><legend>Documents liés</legend>
             {documents.map((document) => <label className="concept-option" key={document.id}>
               <input className="concept-checkbox" type="checkbox" checked={choices.documentIds.includes(document.id)}
-                onChange={() => setProposalChoices((items) => ({
+                onChange={() => clearProposalError(index) || setProposalChoices((items) => ({
                   ...items,
                   [index]: { ...choices, documentIds: choices.documentIds.includes(document.id)
                     ? choices.documentIds.filter((id) => id !== document.id)
@@ -257,6 +286,8 @@ export function ConceptManager({ subjectId, userId, chapters, documents, initial
               <span>{document.file_name}</span>
             </label>)}
           </fieldset>
+          {!state && selected.includes(index) && !choices.chapterId && !choices.documentIds.length
+            ? <p className="form-message">À rattacher : choisis un chapitre ou au moins un document.</p> : null}
           {state ? <p className={state.status === "error" ? "form-error" : "form-message"} role={state.status === "error" ? "alert" : "status"}>{state.message}</p> : null}
         </article>;
       })}

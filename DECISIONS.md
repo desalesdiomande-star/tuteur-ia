@@ -69,5 +69,18 @@ Règle : en cas d'information manquante, l'option la plus sûre et la plus simpl
 | P1-8 | Script `npm test` : `node --test "test/*.test.ts"` (glob natif de Node 26). | Les nouveaux fichiers de test sont pris en compte automatiquement. |
 | P1-9 | Contrôle dev : sans session, `proxy.ts` redirige toutes les routes vers `/login`, donc les routes API ne peuvent pas être compilées en dev sans connexion. Leur compilation est vérifiée par `next build` (Turbopack) ; l'essai réel connecté figure dans RECETTE.md. | Pas d'accès aux identifiants de l'utilisateur. |
 
+## Phase 2 – Concepts, modes, notation
+
+| # | Décision | Raison |
+|---|----------|--------|
+| P2-1 | `lib/tutor/modes.ts` porte toutes les règles par mode (`MODE_RULES` : libellé, description, notation, types de questions en alternance, une question à la fois, champ libre, ciblage des concepts faibles, `assessment_type`, consigne). Les routes `sessions`, `questions`, la page de séance, la liste des séances, le formulaire et `SessionChat` les lisent. | Une seule source de vérité. |
+| P2-2 | Mode ciblé sans aucune mesure : erreur `step: "no-measure"` affichée comme un état vide explicite (« Rien à cibler pour l'instant »), pas comme une panne. | État vide demandé, aucune mesure inventée. |
+| P2-3 | `mode_settings.conceptIds` (optionnel, mode ciblé uniquement) restreint les questions aux concepts imposés. Accepté par `POST /api/sessions` après vérification que les concepts appartiennent à l'utilisateur. | Prépare le bouton « Réviser maintenant » de la phase 4. |
+| P2-4 | QCM : lettre seule ou dans une phrase courte (« la B », « c'est la B », « je pense que c'est la C », « option b »), ou texte de l'option ; plusieurs lettres ou plusieurs options → réponse ambiguë, demande de précision (422) sans note. Les options A–D sont cliquables hors examen. | Reconnaissance orale et écrite, jamais de note sur une réponse ambiguë. |
+| P2-5 | **Note d'examen = moyenne des pourcentages de chaque question prévue, chaque question ayant le même poids** (sans réponse ou non générée = 0). Avant : somme de points, où un QCM valait 1 point et une question ouverte jusqu'à 100 points, ce qui écrasait les QCM. | Note lisible et équitable ; « score sur toutes les questions prévues ». |
+| P2-6 | Sources : composant unique `SourceList` (titre du document + extrait nettoyé, dédoublonné), une seule section par réponse. Pendant l'examen, les sources sont masquées jusqu'à la correction. | Le JSON brut était illisible ; afficher les passages pendant l'épreuve donnerait la réponse (« sans indice »). |
+| P2-7 | Échelle de texte des séances : 14 px lecture, 12 px secondaire, 11 px étiquettes ; 16 px dans les champs sur mobile (évite le zoom iOS). | Tailles auparavant de 9 à 21 px. |
+| P2-8 | Concepts : les propositions sans chapitre ni document sont signalées avant tout envoi ; messages précis pour chaque code d'erreur de `save_concept_with_documents` (titre, description, doublon, chapitre ou document étranger). Fonction SQL inchangée. | Enregistrement cohérent concept + liens en une transaction, erreurs compréhensibles. |
+
 ## Décisions des phases suivantes
 (complétées au fil de l'eau)

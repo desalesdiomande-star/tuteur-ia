@@ -39,6 +39,26 @@ export function consumeExamAnswerAttempt(userId: string) {
   return consumeAttempt(`exam-answer:${userId}`, MAX_EXAM_ANSWERS_PER_MINUTE);
 }
 
+/**
+ * Limites par minute des autres routes (par utilisateur). Mémoire du processus :
+ * suffisant pour un seul utilisateur, non partagé entre instances serverless.
+ */
+export const ROUTE_LIMITS_PER_MINUTE = {
+  "session-create": 10,
+  "session-end": 20,
+  "session-resume": 20,
+  "exam-start": 10,
+  "exam-finalize": 6,
+  "concept-save": 30,
+  "signed-url": 30,
+  "voice-consent": 20,
+  "memory-delete": 20,
+} as const;
+
+export function consumeRouteAttempt(route: keyof typeof ROUTE_LIMITS_PER_MINUTE, userId: string) {
+  return consumeAttempt(`${route}:${userId}`, ROUTE_LIMITS_PER_MINUTE[route]);
+}
+
 function consumeAttempt(key: string, maxAttempts: number) {
   const state = globalThis as RateLimitState;
   const attemptsByUser = state.__pdfIngestAttempts ??= new Map<string, number[]>();

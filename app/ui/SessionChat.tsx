@@ -6,6 +6,10 @@ import { VoiceDictation } from "@/app/ui/VoiceDictation";
 import { TutorMarkdown } from "@/app/ui/TutorMarkdown";
 import { useTutorSpeech } from "@/app/ui/useTutorSpeech";
 import { remainingExamQuestionIndexes } from "@/lib/tutor/exam-preparation";
+import { plural } from "@/lib/tutor/exam";
+import { recognizeMcqAnswer } from "@/lib/tutor/assessment";
+import { rulesFor } from "@/lib/tutor/modes";
+import { SourceList } from "@/app/ui/SourceList";
 
 export type SessionChatMessage = {
   id: string;
@@ -111,6 +115,8 @@ export function SessionChat({
   const [examPreparationError, setExamPreparationError] = useState("");
   const [examStartError, setExamStartError] = useState("");
   const [examRateLimitWait, setExamRateLimitWait] = useState<number | null>(null);
+  const [assessmentEmpty, setAssessmentEmpty] = useState("");
+  const rules = rulesFor(mode);
   const autoPlay = useSyncExternalStore(subscribeAutoPlay, readAutoPlayPreference, () => false);
   const autoPlayRef = useRef(autoPlay);
   const speech = useTutorSpeech();
@@ -157,8 +163,13 @@ export function SessionChat({
         body: JSON.stringify({ clientAssessmentId: crypto.randomUUID() }),
         cache: "no-store", signal: AbortSignal.timeout(185_000),
       });
-      const data = await response.json().catch(() => null) as { error?: string } | null;
-      if (!response.ok) throw new Error(data?.error ?? "La question n'a pas pu être générée. Réessaie.");
+      const data = await response.json().catch(() => null) as { error?: string; message?: string; step?: string } | null;
+      if (response.status === 409 && data?.step === "no-measure") {
+        setAssessmentEmpty(data.message ?? "Aucun concept n’a encore été mesuré.");
+        return;
+      }
+      if (!response.ok) throw new Error(data?.message ?? data?.error ?? "La question n'a pas pu être générée. Réessaie.");
+      setAssessmentEmpty("");
       router.refresh();
     } catch (error) {
       setAssessmentError(error instanceof Error ? error.message : "La question n'a pas pu être générée. Réessaie.");
@@ -398,7 +409,7 @@ export function SessionChat({
         {mode === "examen" && examStarted && !ended && examRemaining !== null ? <strong role="timer" className="exam-timer">{Math.floor(examRemaining / 60)}:{String(examRemaining % 60).padStart(2, "0")}</strong> : null}
         {mode !== "examen" && !ended ? <button className="button button-secondary session-end-button" type="button" disabled={busy} onClick={endSession}>{busy ? "Patiente…" : "Terminer la séance"}</button> : null}
       </div>
-      {examFinal ? <div className="notice" role="status">Score : {examFinal.score}/100 — {examFinal.questionCount} {examFinal.questionCount === 1 ? "question" : "questions"} ({examFinal.answeredCount} répondue{examFinal.answeredCount === 1 ? "" : "s"})</div> : null}
+      {examFinal ? <div className="notice" role="status">Score : {examFinal.score}/100 — {plural(examFinal.questionCount, "question")} ({plural(examFinal.answeredCount, "réponse donnée", "réponses données")})</div> : null}
 
       {notice ? <p className="session-notice" role="status">{notice}</p> : null}
       {error ? (
@@ -411,12 +422,12 @@ export function SessionChat({
       {mode === "examen" ? !examStarted ? <section className="exam-preparation" aria-live="polite">
         <p className="eyebrow">MODE EXAMEN</p>
         <h2>{preparingExam ? "Préparation de l’examen…" : examPreparationError ? "La préparation est interrompue" : "Questions prêtes"}</h2>
-        <p role="status">({preparedCount}/{plannedQuestions}) questions préparées. Le chronomètre démarre au lancement.</p>
+        <p role="status">{preparedCount}/{plannedQuestions} {preparedCount <= 1 ? "question préparée" : "questions préparées"}. Le chronomètre démarre au lancement.</p>
         {examRateLimitWait !== null ? <p className="notice" role="status">Limite de débit Groq atteinte : reprise automatique dans {examRateLimitWait} s.</p> : null}
         {examPreparationError ? <p className="form-error" role="alert">{examPreparationError}</p> : null}
         {examStartError ? <p className="form-error" role="alert">{examStartError}</p> : null}
         {preparingExam ? <div className="exam-progress" role="progressbar" aria-valuenow={preparedCount} aria-valuemin={0} aria-valuemax={plannedQuestions}><span style={{ width: `${Math.round((preparedCount / plannedQuestions) * 100)}%` }} /></div> : null}
-        {examPreparationError && preparedCount > 0 ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void startExam(true)}>Commencer avec les {preparedCount} questions prêtes</button> : null}
+        {examPreparationError && preparedCount > 0 ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void startExam(true)}>{preparedCount === 1 ? "Commencer avec la question prête" : `Commencer avec les ${preparedCount} questions prêtes`}</button> : null}
         {examPreparationError ? <button className="button button-secondary" type="button" disabled={preparingExam} onClick={() => void prepareExam()}>Réessayer la préparation</button> : null}
         {!preparingExam && !examPreparationError && preparedCount === plannedQuestions ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void startExam(false)}>{busy ? "Démarrage…" : "Démarrer l’examen"}</button> : null}
       </section> : <ExamWorkspace
@@ -451,18 +462,17 @@ export function SessionChat({
                 {speech.activeMessageId === message.id && speech.error ? <span className="tutor-speech-error" role="alert">{speech.error}</span> : null}
               </div>
             ) : null}
-            {message.role === "assistant" && !message.assessment_question && message.sources.length ? (
-              <details className="message-sources">
-                <summary>{message.sources.length} source{message.sources.length === 1 ? "" : "s"} retournée{message.sources.length === 1 ? "" : "s"}</summary>
-                <ul>{message.sources.map((source, index) => <li key={index}><code>{JSON.stringify(source)}</code></li>)}</ul>
-              </details>
-            ) : null}
+            {message.role === "assistant" && !message.assessment_question ? <SourceList sources={message.sources} /> : null}
           </article>
         )) : (
           <div className="empty-card session-empty"><span className="empty-icon">✳</span><h2>La séance commence ici.</h2><p>Pose ta première question sur les cours de cette matière.</p></div>
         )}
         {busy && messages.at(-1)?.role === "user" ? <p className="session-thinking" role="status">Le tuteur prépare sa réponse…</p> : null}
-        {!ended && mode !== "comprendre" ? <div className="session-assessment-actions">
+        {!ended && rules.graded ? <div className="session-assessment-actions">
+          {assessmentEmpty ? <div className="empty-card compact-empty" role="status">
+            <h2>Rien à cibler pour l’instant</h2>
+            <p>{assessmentEmpty}</p>
+          </div> : null}
           {assessmentError ? <p className="form-error" role="alert">{assessmentError}</p> : null}
           <button className="button button-secondary" type="button" disabled={assessmentBusy || busy || examRemaining === 0} onClick={() => void requestQuestion()}>
             {assessmentBusy ? "Préparation de la question…" : "Question suivante"}
@@ -479,7 +489,7 @@ export function SessionChat({
         </div>
       ) : null}
 
-      {mode !== "examen" && !ended ? <>
+      {rules.freeChat && !ended ? <>
         <form className="session-composer" onSubmit={submit}>
           <label className="sr-only" htmlFor="session-message">Ton message</label>
           <textarea
@@ -575,7 +585,7 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded }: {
 
   if (!question) return <div className="empty-card"><p>Aucune question n’est disponible dans cet examen.</p></div>;
   const answer = answers[question.clientAssessmentId] ?? "";
-  const selectedOption = /^(?:c’est la |c'est la |la |réponse )?([A-D])$/i.exec(answer.trim())?.[1]?.toUpperCase();
+  const selectedOption = question.options ? recognizeMcqAnswer(answer, question.options) : null;
 
   return <section className="exam-workspace">
     <div className="exam-question-header"><p className="eyebrow">QUESTION {activeIndex + 1}/{questions.length} · {question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"}</p><strong>{activeIndex + 1}/{questions.length}</strong></div>
@@ -596,7 +606,8 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded }: {
       {savedNotice ? <p role="status" className="form-message">{savedNotice}</p> : null}
       {error ? <p role="alert" className="form-error">{error}</p> : null}
       {question.result ? <div className="assessment-result" role="status"><strong>Résultat : {question.result.score}/100</strong><AssessmentResultDetails result={question.result.result} /></div> : null}
-      {question.sources.length ? <details className="message-sources"><summary>Sources du cours ({question.sources.length})</summary><ul>{question.sources.map((source, index) => <li key={index}><code>{JSON.stringify(source)}</code></li>)}</ul></details> : null}
+      {/* Pas de sources pendant l'épreuve : elles serviraient d'indice. */}
+      {ended ? <SourceList sources={question.sources} /> : null}
     </article>
     <div className="exam-navigation">
       <button type="button" className="button button-secondary" disabled={activeIndex === 0 || saving || submitting || ended} onClick={() => void moveTo(activeIndex - 1)}>Précédent</button>
@@ -638,7 +649,11 @@ function AssessmentQuestionPanel({ question, sessionId, mode, onSaved }: {
   }
   return <div className="assessment-question">
     <p className="eyebrow">{question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"} · {question.concepts.join(", ")}</p>
-    {question.options ? <ol type="A">{(["A", "B", "C", "D"] as const).map((key) => <li key={key}>{question.options?.[key]}</li>)}</ol> : null}
+    {question.options ? <ul className="mcq-options">{(["A", "B", "C", "D"] as const).map((key) => <li key={key}>
+      <button type="button" className={`mcq-option${answer.trim().toUpperCase() === key ? " selected" : ""}`} disabled={busy || Boolean(result)} onClick={() => setAnswer(key)}>
+        <strong>{key}</strong><span>{question.options?.[key]}</span>
+      </button>
+    </li>)}</ul> : null}
     {result ? <div className="assessment-result" role="status">
       <strong>Résultat : {result.score}/100</strong>
       <AssessmentResultDetails result={result.result} />
@@ -647,7 +662,7 @@ function AssessmentQuestionPanel({ question, sessionId, mode, onSaved }: {
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <button className="button button-primary" type="submit" disabled={busy || !answer.trim()}>{busy ? "Correction…" : mode === "examen" ? "Enregistrer ma réponse" : "Répondre"}</button>
     </form>}
-    {question.sources.length ? <details><summary>Sources du cours ({question.sources.length})</summary><ul>{question.sources.map((source, index) => <li key={index}><code>{JSON.stringify(source)}</code></li>)}</ul></details> : null}
+    <SourceList sources={question.sources} />
   </div>;
 }
 

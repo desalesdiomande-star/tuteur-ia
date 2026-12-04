@@ -32,15 +32,42 @@ export const gradeSchema = z.object({
 });
 export type Grade = z.infer<typeof gradeSchema>;
 
-export function recognizeMcqAnswer(answer: string, options: Record<"A" | "B" | "C" | "D", string>): "A" | "B" | "C" | "D" | null {
-  const normalized = answer.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr")
+type OptionKey = "A" | "B" | "C" | "D";
+
+function normalizeAnswerText(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr")
     .replace(/[’']/g, " ").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-  const exact = (Object.entries(options) as ["A" | "B" | "C" | "D", string][])
-    .filter(([, value]) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim() === normalized)
-    .map(([key]) => key);
+}
+
+/** Mots qui entourent souvent une lettre dite à l'oral (« je pense que c'est la B »). */
+const LETTER_FILLERS = new Set([
+  "la", "le", "l", "reponse", "option", "choix", "lettre", "proposition", "je", "j", "pense", "crois", "dirais", "choisis",
+  "prends", "que", "qu", "ma", "mon", "il", "s", "agit", "de", "du", "plutot", "donc", "alors", "est", "ce", "sera",
+  "bonne", "finale", "numero",
+]);
+
+/**
+ * Reconnaît l'option choisie : lettre seule ou dans une phrase courte (« B », « la B », « c'est la B »,
+ * « réponse : b »), ou texte de l'option. Renvoie null si la réponse est absente ou ambiguë
+ * (plusieurs lettres, plusieurs options) : le serveur demande alors une précision sans noter.
+ */
+export function recognizeMcqAnswer(answer: string, options: Record<OptionKey, string>): OptionKey | null {
+  const normalized = normalizeAnswerText(answer);
+  if (!normalized) return null;
+  const entries = (Object.entries(options) as [OptionKey, string][]).map(([key, value]) => [key, normalizeAnswerText(value)] as const);
+
+  const exact = entries.filter(([, value]) => value === normalized).map(([key]) => key);
   if (exact.length) return exact.length === 1 ? exact[0]! : null;
-  const letter = normalized.match(/^(?:c est )?(?:la )?(?:reponse )?([abcd])$/);
-  return letter ? letter[1]!.toUpperCase() as "A" | "B" | "C" | "D" : null;
+
+  // « c est » est retiré avant l'analyse pour ne pas confondre le « c » de « c'est » avec l'option C.
+  const tokens = normalized.replace(/\bc est\b/g, " ").split(" ").filter(Boolean);
+  const meaningful = tokens.filter((token) => !LETTER_FILLERS.has(token));
+  if (meaningful.length === 1 && /^[abcd]$/.test(meaningful[0]!)) return meaningful[0]!.toUpperCase() as OptionKey;
+  if (meaningful.length && meaningful.every((token) => /^[abcd]$/.test(token))) return null;
+
+  // Texte de l'option cité dans une phrase : une seule option doit correspondre.
+  const contained = entries.filter(([, value]) => value.length >= 3 && ` ${normalized} `.includes(` ${value} `)).map(([key]) => key);
+  return contained.length === 1 ? contained[0]! : null;
 }
 
 export function calculateGrade(criteria: Criterion[], grade: Grade) {

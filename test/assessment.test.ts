@@ -12,6 +12,21 @@ test("recognizes French spoken or written MCQ labels and option text", () => {
   assert.equal(recognizeMcqAnswer("A ou B", options), null);
 });
 
+test("recognizes longer spoken phrasings and refuses ambiguity", () => {
+  assert.equal(recognizeMcqAnswer("B", options), "B");
+  assert.equal(recognizeMcqAnswer("b)", options), "B");
+  assert.equal(recognizeMcqAnswer("Je pense que c’est la C.", options), "C");
+  assert.equal(recognizeMcqAnswer("c'est la réponse D", options), "D");
+  assert.equal(recognizeMcqAnswer("la réponse est A", options), "A");
+  assert.equal(recognizeMcqAnswer("option b", options), "B");
+  assert.equal(recognizeMcqAnswer("je choisis gamma", options), "C");
+  assert.equal(recognizeMcqAnswer("c'est", options), null);
+  assert.equal(recognizeMcqAnswer("A B", options), null);
+  assert.equal(recognizeMcqAnswer("alpha ou delta", options), null);
+  assert.equal(recognizeMcqAnswer("", options), null);
+  assert.equal(recognizeMcqAnswer("je ne sais pas", options), null);
+});
+
 test("validates strict question and open-grading JSON", () => {
   assert.equal(generatedQuestionSchema.safeParse({ type: "mcq", prompt: "Question suffisamment longue ?", conceptIds: ["11111111-1111-4111-8111-111111111111"], options, correctOption: "B", explanation: "Réponse B." }).success, true);
   assert.equal(gradeSchema.safeParse({ criteria: [{ id: "c1", points: 1, justification: "Bien", evidence: "preuve" }] }).success, false);

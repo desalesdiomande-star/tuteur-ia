@@ -7,6 +7,7 @@ import { decryptAssessmentPayload, encryptAssessmentPayload } from "@/lib/server
 import { GroqJsonError, GROQ_MAX_COMPLETION_TOKENS, compactPassages, generateGroqJson } from "@/lib/server/groq-json";
 import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
 import { generatedQuestionSchema, type GeneratedQuestion } from "@/lib/tutor/assessment";
+import { questionTypeFor, rulesFor, weakestConcepts } from "@/lib/tutor/modes";
 
 export const maxDuration = 180;
 const inputSchema = z.object({ clientAssessmentId: z.uuid() });
@@ -60,7 +61,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .eq("id", sessionId.data).eq("user_id", userId.data).maybeSingle();
   if (!session || !session.subject_id) return apiError("session", "Séance introuvable.", 404);
   if (session.status !== "active") return apiError("session", "Cette séance est terminée.", 409);
-  if (session.mode === "comprendre") return apiError("session", "Le mode Comprendre utilise la conversation sans notation.", 409);
+  const rules = rulesFor(session.mode);
+  if (!rules.graded) return apiError("session", "Le mode Comprendre utilise la conversation sans notation.", 409);
   const limit = session.mode === "examen" ? consumeExamQuestionAttempt(userId.data) : consumeAssessmentAttempt(userId.data);
   if (!limit.allowed) return localRateLimitError("rate-limit", "Trop de questions demandées. Réessaie dans une minute.", limit.retryAfterSeconds);
 
@@ -107,23 +109,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     (concept.chapter_id && chapterIds.has(concept.chapter_id)) || linkedConceptIds.has(concept.id));
   if (!concepts.length) return apiError("concepts", "Ajoute des concepts à cette matière avant de lancer une question.", 409);
 
+  const settings = (session.mode_settings ?? {}) as { questionCount?: number; conceptIds?: string[] };
   let eligible = concepts;
-  if (session.mode === "ciblé") {
-    if (!progress?.length) return apiError("concepts", "Fais d’abord un quiz pour mesurer tes concepts.", 409);
-    const mastery = new Map(progress.map((row) => [row.concept_id, Number(row.mastery_score)]));
-    eligible = concepts.filter((concept) => mastery.has(concept.id))
-      .sort((a, b) => mastery.get(a.id)! - mastery.get(b.id)!).slice(0, 5);
-    if (!eligible.length) return apiError("concepts", "Fais d’abord un quiz pour mesurer tes concepts.", 409);
+  if (Array.isArray(settings.conceptIds) && settings.conceptIds.length) {
+    // Séance lancée depuis « À réviser aujourd'hui » : uniquement les concepts dus.
+    const imposed = new Set(settings.conceptIds);
+    eligible = concepts.filter((concept) => imposed.has(concept.id));
+    if (!eligible.length) return apiError("concepts", "Les concepts à réviser de cette séance n’existent plus dans cette matière.", 409);
+  } else if (rules.targetsWeakConcepts) {
+    eligible = weakestConcepts(concepts, progress ?? []);
+    if (!eligible.length) return apiError("no-measure", "Aucun concept de cette matière n’a encore été mesuré. Fais d’abord un quiz ou une révision pour que le mode ciblé sache quoi travailler.", 409);
   }
-  if (session.mode !== "examen" && (previous ?? []).some((row) => row.answer === null)) return apiError("session", "Réponds d’abord à la question en attente.", 409);
+  if (rules.oneQuestionAtATime && (previous ?? []).some((row) => row.answer === null)) return apiError("session", "Réponds d’abord à la question en attente.", 409);
   if (session.mode === "examen") {
-    const settings = session.mode_settings as { questionCount?: number } | null;
-    if ((previous?.length ?? 0) >= (settings?.questionCount ?? 10)) return apiError("session", "Toutes les questions de l’examen sont générées. Termine l’examen pour obtenir ta note.", 409);
+    if ((previous?.length ?? 0) >= (settings.questionCount ?? 10)) return apiError("session", "Toutes les questions de l’examen sont générées. Termine l’examen pour obtenir ta note.", 409);
     if (session.started_at) return apiError("session", "La préparation est terminée ; aucune nouvelle question ne peut être ajoutée.", 409);
   }
-  const questionType = session.mode === "réviser" || session.mode === "ciblé"
-    ? "open"
-    : (previous?.length ?? 0) % 2 === 0 ? "mcq" : "open";
+  const questionType = questionTypeFor(session.mode, previous?.length ?? 0) ?? "open";
 
   let retrieved: Awaited<ReturnType<typeof queryWorkspace>>;
   try {
@@ -169,9 +171,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const payload = encryptAssessmentPayload({ ...question, sources });
-  const assessmentType = session.mode === "examen" ? "examen"
-    : session.mode === "réviser" ? "autoévaluation"
-      : session.mode === "ciblé" ? "diagnostic" : "quiz";
+  const assessmentType = rules.assessmentType ?? "quiz";
   const { data: assessment, error: insertError } = await supabase.from("assessments").insert({
     user_id: userId.data, session_id: session.id, subject_id: session.subject_id,
     assessment_type: assessmentType, question_type: question.type,

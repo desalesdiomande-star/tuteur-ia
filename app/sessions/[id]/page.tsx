@@ -2,18 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { AppShell } from "@/app/ui/AppShell";
+import { MODE_RULES, isTutorMode } from "@/lib/tutor/modes";
 import { SessionChat, type SessionChatMessage } from "@/app/ui/SessionChat";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 
 export const dynamic = "force-dynamic";
 
-const modeLabels: Record<string, string> = {
-  comprendre: "Comprendre",
-  réviser: "Réviser",
-  quiz: "Quiz",
-  examen: "Examen",
-  ciblé: "Ciblé",
-};
+const modeLabel = (mode: string) => (isTutorMode(mode) ? MODE_RULES[mode].label : mode);
 
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -65,7 +60,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     <AppShell>
       <div className="breadcrumb"><Link href="/sessions">Mes séances</Link><span>/</span><span>{subject?.name ?? "Séance"}</span></div>
       <div className="session-page-heading">
-        <div><p className="eyebrow">{subject?.name ?? "MATIÈRE"}</p><h1>{modeLabels[session.mode] ?? session.mode}</h1><p className="page-intro">{session.mode === "examen" && !session.started_at ? "Préparation créée le" : "Séance commencée le"} {new Date(session.started_at ?? session.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</p></div>
+        <div><p className="eyebrow">{subject?.name ?? "MATIÈRE"}</p><h1>{modeLabel(session.mode)}</h1><p className="page-intro">{session.mode === "examen" && !session.started_at ? "Préparation créée le" : "Séance commencée le"} {new Date(session.started_at ?? session.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</p></div>
         <Link className="text-link" href={subject ? `/subjects/${subject.id}` : "/subjects"}>Voir la matière <span aria-hidden="true">↗</span></Link>
       </div>
       {messagesError ? <div className="notice notice-error" role="alert">L’historique de cette séance n’a pas pu être chargé.</div>

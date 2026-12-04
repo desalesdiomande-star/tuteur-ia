@@ -77,8 +77,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     maxPoints: item.maxPoints,
     criterionMaxPoints: item.criterionMaxPoints,
     result: item.result,
-  })));
-  const finalCount = scored.length;
+  })), settings?.questionCount ?? scored.length);
+  const finalCount = final.questionCount;
   const finalSettings = { ...settings, questionCount: finalCount, finalScore: final.score, finalAnsweredCount: final.answeredCount, preparationStatus: "ended" };
   const { error: closeError } = await supabase.from("review_sessions").update({ status: "ended", ended_at: new Date().toISOString(), mode_settings: finalSettings })
     .eq("id", session.id).eq("user_id", userId.data).eq("status", "active");
