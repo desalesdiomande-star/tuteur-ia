@@ -274,3 +274,11 @@ Dans `ExamWorkspace`, « Précédent » et « Suivant » étaient désactivés p
 | M3 | Matières : bouton « Ajouter une matière » dans la colonne de droite (la grille PC est conservée) et dans l'état vide ; « Modifier la matière » sur la page matière. Chapitres : « Ajouter un chapitre » dans l'en-tête de la section, avec l'ordre suivant proposé ; « Modifier » sur chaque carte. Séances : « Nouvelle séance » en modale sur la liste et sur la page matière (la page `/sessions/new` reste disponible pour les liens existants) ; « Modifier la séance » sur la page de la séance. | Les trois fonctionnalités demandées. |
 | M4 | Une séance n'avait aucun champ modifiable. Ajout d'un **titre facultatif** (`review_sessions.title`, 1 à 120 caractères, même migration que P1), saisi à la création ou modifié ensuite. Le mode, la matière et les questions restent figés, car les changer invaliderait les évaluations. | « Modifier une séance » sans casser les données. |
 | M5 | Les actions serveur existantes (`createSubject`, `updateSubject`, `createChapter`, `updateChapter`) sont réutilisées telles quelles ; seule `updateSessionTitle` est nouvelle (Zod, RLS, `user_id`). La suppression reste un bouton séparé, sans changement. | Ne pas recréer ce qui fonctionne. |
+
+## Correctif : doublon persistant → concept de repli
+
+Cas observé (examen, 7 concepts dans la matière, 5 questions sur le concept prévu en 7 jours) : la première question était trop proche d'une question récente (similarité 0,73), la régénération aussi, et la route a répondu 409 dès la première question.
+
+**Cause :** `generateDistinctQuestion` passait aux concepts de repli quand un concept n'avait plus de passage neuf, mais **pas** quand ses questions restaient des doublons : il abandonnait tout de suite.
+
+**Correction :** après la régénération sur le concept prévu, un essai unique sur chaque concept de repli (au plus 2), avec tous les énoncés refusés dans la liste à éviter. Au pire 4 appels Groq par question, contre 2 avant. L'emplacement garde son type et son barème. L'échec clair n'arrive qu'en dernier recours, et un doublon n'est jamais enregistré. Deux tests ajoutés dans `test/question-uniqueness.test.ts`.

@@ -95,3 +95,27 @@ test("no fresh passage left for the concept: falls back to another concept, then
   assert.deepEqual(await generateDistinctQuestion({ conceptId: "c1", type: "mcq" }, ["c2"], deps), { ok: false, reason: "no-fresh-passages" });
   assert.deepEqual(retrieved, ["c1", "c2"]);
 });
+
+test("duplicate persists on the planned concept: falls back to another concept instead of failing", async () => {
+  // Cas observé : question trop proche d'une question récente (7 jours), régénération encore trop proche.
+  const calls: GenerationRequest[] = [];
+  const deps = stubbornDeps([], calls);
+  deps.recentQuestions = async (conceptId) => conceptId === "c1" ? ["Quel est le rôle de la mitochondrie ?"] : [];
+  deps.generate = async (request) => {
+    calls.push(request);
+    return { prompt: request.conceptId === "c1" ? "Quel est le rôle de la mitochondrie ?" : "Quelle molécule le noyau contient-il ?" };
+  };
+  const outcome = await generateDistinctQuestion({ conceptId: "c1", type: "mcq" }, ["c2", "c3"], deps);
+  assert.ok(outcome.ok);
+  assert.equal(outcome.ok && outcome.conceptId, "c2");
+  // c1 : première génération + une régénération ; c2 : un seul essai, avec les énoncés refusés à éviter.
+  assert.deepEqual(calls.map((call) => [call.conceptId, call.attempt]), [["c1", "first"], ["c1", "regeneration"], ["c2", "regeneration"]]);
+  assert.ok(calls[2]!.avoid.includes("Quel est le rôle de la mitochondrie ?"));
+});
+
+test("fallback concepts get a single attempt each, then a clear duplicate failure (Groq calls bounded)", async () => {
+  const calls: GenerationRequest[] = [];
+  const outcome = await generateDistinctQuestion({ conceptId: "c1", type: "open" }, ["c2", "c3"], stubbornDeps(["Quel est le rôle de la mitochondrie ?"], calls));
+  assert.deepEqual(outcome, { ok: false, reason: "duplicate" });
+  assert.equal(calls.length, 2 + 1 + 1);
+});
