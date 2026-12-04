@@ -125,6 +125,7 @@ export function SessionChat({
   const examAutoFinalize = useRef(false);
   const examPreparationStarted = useRef(false);
   const examPreparationIds = useRef<string[]>([]);
+  const [examPreparationExhausted, setExamPreparationExhausted] = useState(false);
 
   useEffect(() => { autoPlayRef.current = autoPlay; }, [autoPlay]);
   useEffect(() => {
@@ -199,6 +200,7 @@ export function SessionChat({
         const data = await response.json().catch(() => null) as {
           error?: string;
           message?: string;
+          step?: string;
           retryAfterSeconds?: number | null;
           limitType?: string;
           question?: NonNullable<SessionChatMessage["assessment_question"]>;
@@ -210,6 +212,11 @@ export function SessionChat({
           waited = true;
           await waitWithCountdown(Math.max(1, data.retryAfterSeconds), setExamRateLimitWait);
           continue;
+        }
+        if (response.status === 409 && data?.step === "no-distinct-question") {
+          // Contenu insuffisant pour d'autres questions distinctes : on s'arrête, jamais de doublon.
+          setExamPreparationExhausted(true);
+          throw new Error(data.message ?? "Plus aucune question distincte ne peut être préparée.");
         }
         if (!response.ok || !data?.question) throw new Error(data?.message ?? data?.error ?? "La question n’a pas pu être préparée.");
         position += 1;
@@ -429,7 +436,7 @@ export function SessionChat({
         {examStartError ? <p className="form-error" role="alert">{examStartError}</p> : null}
         {preparingExam ? <div className="exam-progress" role="progressbar" aria-valuenow={preparedCount} aria-valuemin={0} aria-valuemax={plannedQuestions}><span style={{ width: `${Math.round((preparedCount / plannedQuestions) * 100)}%` }} /></div> : null}
         {examPreparationError && preparedCount > 0 ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void startExam(true)}>{preparedCount === 1 ? "Commencer avec la question prête" : `Commencer avec les ${preparedCount} questions prêtes`}</button> : null}
-        {examPreparationError ? <button className="button button-secondary" type="button" disabled={preparingExam} onClick={() => void prepareExam()}>Réessayer la préparation</button> : null}
+        {examPreparationError && !examPreparationExhausted ? <button className="button button-secondary" type="button" disabled={preparingExam} onClick={() => void prepareExam()}>Réessayer la préparation</button> : null}
         {!preparingExam && !examPreparationError && preparedCount === plannedQuestions ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void startExam(false)}>{busy ? "Démarrage…" : "Démarrer l’examen"}</button> : null}
       </section> : <ExamWorkspace
         questions={examQuestions.map((message) => message.assessment_question!).filter(Boolean)}
