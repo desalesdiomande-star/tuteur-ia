@@ -9,7 +9,8 @@ import { createClient } from "@/lib/supabase/server";
 import { consumeSessionMessageAttempt } from "@/lib/server/rate-limit";
 import type { SessionContextMessage, SessionThreadRecord } from "@/lib/server/session-threads";
 import { createThreadIfMissing as ensureThread } from "@/lib/server/session-threads";
-import { instructionForMode } from "@/lib/tutor/modes";
+import { instructionForMode, rulesFor } from "@/lib/tutor/modes";
+import { memoryContextForSubject } from "@/lib/server/pedagogical-memory";
 
 export const maxDuration = 180;
 
@@ -178,9 +179,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     if (!threadSlug) throw new Error("Le fil de la séance n’a pas pu être préparé.");
     const existingThreadSlug = threadSlug;
+    // Réviser et ciblé : faits observés lors des évaluations précédentes (mémoire pédagogique).
+    const memory = rulesFor(session.mode ?? "comprendre").usesMemory && session.subject_id
+      ? await memoryContextForSubject(supabase, userId.data, session.subject_id).catch(() => "")
+      : "";
+    const tutorPrompt = [instructionForMode(session.mode ?? "comprendre"), memory, `Message de l'étudiant : ${userMessage.content}`].filter(Boolean).join("\n\n");
     let completion: Awaited<ReturnType<typeof chatThread>>;
     try {
-      completion = await chatThread(workspaceSlug, existingThreadSlug, `${instructionForMode(session.mode ?? "comprendre")}\n\nMessage de l'étudiant : ${userMessage.content}`);
+      completion = await chatThread(workspaceSlug, existingThreadSlug, tutorPrompt);
     } catch (error) {
       if (!(error instanceof AnythingLLMThreadError) || error.status !== 404) throw error;
       await supabase.from("review_sessions").update({ anythingllm_thread_id: null })
@@ -194,7 +200,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
       const rebuiltThreadSlug = rebuilt.threadSlug;
       threadSlug = rebuiltThreadSlug;
-      completion = await chatThread(workspaceSlug, rebuiltThreadSlug, `${instructionForMode(session.mode ?? "comprendre")}\n\nMessage de l'étudiant : ${userMessage.content}`);
+      completion = await chatThread(workspaceSlug, rebuiltThreadSlug, tutorPrompt);
     }
 
     const { data: assistantMessage, error: assistantError } = await supabase.from("messages").insert({

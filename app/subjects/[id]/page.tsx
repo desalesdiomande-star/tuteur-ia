@@ -8,6 +8,7 @@ import { DocumentList } from "@/app/ui/DocumentList";
 import { PdfUploader } from "@/app/ui/PdfUploader";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 import { ConceptManager } from "@/app/ui/ConceptManager";
+import { MODE_RULES, isTutorMode } from "@/lib/tutor/modes";
 
 export const dynamic = "force-dynamic";
 
@@ -55,12 +56,12 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
       </section>
 
       <section className="subject-sessions-panel">
-        <div className="section-heading"><div><p className="eyebrow">APPRENTISSAGE GUIDÉ</p><h2>Séances</h2></div><Link className="button button-secondary" href={`/sessions/new?subject=${subject.id}`}>Nouvelle séance <span aria-hidden="true">+</span></Link></div>
+        <div className="section-heading"><div><p className="eyebrow">APPRENTISSAGE GUIDÉ</p><h2>Séances</h2></div><div className="section-actions"><Link className="button button-secondary" href={`/subjects/${subject.id}/memory`}>Ma mémoire</Link><Link className="button button-secondary" href={`/sessions/new?subject=${subject.id}`}>Nouvelle séance <span aria-hidden="true">+</span></Link></div></div>
         {sessionsError ? <div className="notice notice-error" role="alert">Les séances n’ont pas pu être chargées.</div>
           : sessions?.length ? <div className="subject-session-list">{sessions.map((session) => (
             <Link className="subject-session-row" href={`/sessions/${session.id}`} key={session.id}>
               <span className="session-list-mark" aria-hidden="true">◷</span>
-              <strong>{session.mode}</strong>
+              <strong>{isTutorMode(session.mode) ? MODE_RULES[session.mode].label : session.mode}</strong>
               <small>{new Date(session.started_at ?? session.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</small>
               <span className={`session-state${session.status === "active" ? " active" : ""}`}>{session.status === "active" ? "En cours" : "Terminée"}</span>
             </Link>

@@ -5,6 +5,7 @@ import { consumeAssessmentAttempt, consumeExamAnswerAttempt } from "@/lib/server
 import { decryptAssessmentPayload } from "@/lib/server/assessment-crypto";
 import { GROQ_MAX_COMPLETION_TOKENS, compactPassages, generateGroqJson, GroqJsonError } from "@/lib/server/groq-json";
 import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
+import { refreshConceptMemories } from "@/lib/server/pedagogical-memory";
 import { calculateGrade, gradeSchema, recognizeMcqAnswer, type GeneratedQuestion } from "@/lib/tutor/assessment";
 import { isPastDeadline } from "@/lib/tutor/exam";
 
@@ -125,5 +126,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     user_id: userId.data, assessment_id: assessment.id, concept_id: conceptId, score,
   })), { onConflict: "assessment_id,concept_id" });
   if (linkError) return fail("La note est enregistrée, mais la progression des concepts n’a pas été actualisée.", 500);
+  // Mémoire pédagogique : recalculée seulement si le concept compte au moins deux évaluations et qu'une nouvelle est arrivée.
+  await refreshConceptMemories(supabase, userId.data, question.conceptIds);
   return NextResponse.json({ status: "graded", score, result }, { headers: { "Cache-Control": "no-store" } });
 }

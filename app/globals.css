@@ -569,3 +569,21 @@ body { background: var(--paper); color: var(--ink); }
   /* 16 px évite le zoom automatique des champs sur iOS. */
   .session-composer textarea, .assessment-question textarea, .exam-answer-field textarea { font-size: 16px; }
 }
+
+/* Mémoire pédagogique */
+.memory-list { display: grid; gap: 14px; }
+.memory-card { display: grid; gap: 14px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
+.memory-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.memory-card-heading h2 { margin: 0 0 5px; font-size: 16px; font-weight: 700; }
+.memory-card-heading p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.memory-card-heading .button { min-height: 34px; padding: 0 12px; font-size: 12px; }
+.memory-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.memory-columns h3 { margin: 0 0 7px; font-size: 13px; }
+.memory-columns ul { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+.memory-columns small, .memory-meta { color: #8a958e; font-size: 11px; }
+.memory-empty { margin: 0; color: #8a958e; font-size: 12px; }
+@media (max-width: 700px) {
+  .memory-columns { grid-template-columns: minmax(0, 1fr); }
+  .memory-card-heading { flex-direction: column; }
+}
+.section-actions { display: flex; flex-wrap: wrap; gap: 8px; }

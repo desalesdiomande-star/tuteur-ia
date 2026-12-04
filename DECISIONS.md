@@ -82,5 +82,15 @@ Règle : en cas d'information manquante, l'option la plus sûre et la plus simpl
 | P2-7 | Échelle de texte des séances : 14 px lecture, 12 px secondaire, 11 px étiquettes ; 16 px dans les champs sur mobile (évite le zoom iOS). | Tailles auparavant de 9 à 21 px. |
 | P2-8 | Concepts : les propositions sans chapitre ni document sont signalées avant tout envoi ; messages précis pour chaque code d'erreur de `save_concept_with_documents` (titre, description, doublon, chapitre ou document étranger). Fonction SQL inchangée. | Enregistrement cohérent concept + liens en une transaction, erreurs compréhensibles. |
 
+## Phase 3 – Mémoire pédagogique
+
+| # | Décision | Raison |
+|---|----------|--------|
+| P3-1 | Migration `20261204004650_concept_pedagogical_memories` (appliquée via le MCP, fichier identique md5) : `pedagogical_memories` reçoit `concept_id` (FK composite vers `concepts`, cascade), `recurring_errors`/`acquired_points` (jsonb tableaux), `source_assessment_ids`, `assessment_count`, une contrainte « concept ⇒ au moins 2 évaluations », le type `concept` et un index unique (user_id, concept_id). Politiques RLS propriétaire existantes conservées, GRANT `authenticated`, rien pour `anon`. | Étendre la table vide du schéma d'origine plutôt qu'en créer une autre. |
+| P3-2 | **Calcul déterministe, sans Groq** (`lib/tutor/memory.ts`) : erreurs = QCM manqués (bonne réponse et réponse donnée), critères < 50 % (avec la justification de la correction), questions sans réponse ; acquis = QCM réussis, critères ≥ 80 %. Chaque élément cite l'évaluation source et sa date. Résumé : nombre d'évaluations, moyenne, nombre sous 60 %, mention « difficulté récurrente » si au moins 2 échecs sur les 3 dernières (même règle qu'en phase 4). Aucun niveau ni trait de personnalité. | Le quota Groq est le point faible du projet ; les faits sont déjà dans les évaluations, rien n'est inventé. |
+| P3-3 | Recalcul après chaque notation (`assess`, `finalize-exam`) uniquement pour les concepts évalués, et seulement si l'ensemble des évaluations sources a changé. Un échec de calcul n'empêche jamais la notation. | « Au plus une fois par nouvelle évaluation ». |
+| P3-4 | Utilisation : contexte compact (≤ 900 caractères, présenté comme des faits et non comme des consignes) ajouté aux messages du tuteur et à la génération de questions en modes Réviser et Ciblé (`MODE_RULES.usesMemory`). | Personnaliser sans gonfler les invites. |
+| P3-5 | Page `/subjects/[id]/memory` (lien « Ma mémoire » sur la page matière) en lecture, avec suppression par action serveur (RLS, limitation). Une mémoire supprimée réapparaît seulement après une **nouvelle** évaluation du concept ; il n'y a donc pas de rattrapage automatique à l'ouverture de la page, qui annulerait la suppression. Les 4 concepts déjà évalués au moins 2 fois recevront leur mémoire à leur prochaine évaluation. | Respecter la suppression demandée par l'utilisateur. |
+
 ## Décisions des phases suivantes
 (complétées au fil de l'eau)

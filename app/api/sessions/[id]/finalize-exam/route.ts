@@ -7,6 +7,7 @@ import { gradeOpen } from "@/app/api/sessions/[id]/assess/route";
 import { calculateExamScore, isPastDeadline } from "@/lib/tutor/exam";
 import { GroqJsonError } from "@/lib/server/groq-json";
 import { apiError, groqErrorResponse } from "@/lib/server/api-error";
+import { refreshConceptMemories } from "@/lib/server/pedagogical-memory";
 
 export const maxDuration = 180;
 
@@ -69,8 +70,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   for (const item of scored) {
     const links = item.conceptIds.map((conceptId) => ({ user_id: userId.data, assessment_id: item.assessmentId, concept_id: conceptId, score: item.score }));
     const { error: linkError } = await supabase.from("assessment_concepts").upsert(links, { onConflict: "assessment_id,concept_id" });
-    if (linkError) return NextResponse.json({ error: "Les notes existent, mais la progression des concepts n'a pas pu être mise à jour." }, { status: 500 });
+    if (linkError) return apiError("progress", "Les notes existent, mais la progression des concepts n'a pas pu être mise à jour.", 500);
   }
+  await refreshConceptMemories(supabase, userId.data, scored.flatMap((item) => item.conceptIds));
   const final = calculateExamScore(scored.map((item) => ({
     type: item.type,
     answered: item.answered,
