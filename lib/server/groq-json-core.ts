@@ -7,8 +7,8 @@ export type GroqJsonPurpose = "question" | "grading" | "concepts" | "memory";
 
 /** Plafonds de jetons de sortie par usage (réponses JSON courtes, sans raisonnement). */
 export const GROQ_MAX_COMPLETION_TOKENS = {
-  questionMcq: 650,
-  questionOpen: 750,
+  questionMcq: 900,
+  questionOpen: 800,
   grading: 800,
   concepts: 1_200,
   memory: 600,

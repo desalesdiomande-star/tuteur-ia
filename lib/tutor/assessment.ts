@@ -16,8 +16,11 @@ const common = {
   conceptIds: z.array(z.uuid()).min(1).max(5),
 };
 export const generatedQuestionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("mcq"), ...common, options: optionsSchema, correctOption: z.enum(["A", "B", "C", "D"]), explanation: z.string().trim().min(1).max(1_000) }),
-  z.object({ type: z.literal("open"), ...common, rubric: criteriaSchema }),
+  z.object({
+    type: z.literal("mcq"), ...common, options: optionsSchema, correctOption: z.enum(["A", "B", "C", "D"]), explanation: z.string().trim().min(1).max(1_000),
+    optionReasons: z.partialRecord(z.enum(["A", "B", "C", "D"]), z.string()).optional(), evidence: z.string().optional(), points: z.number().positive().optional(),
+  }),
+  z.object({ type: z.literal("open"), ...common, rubric: criteriaSchema, evidence: z.string().optional(), points: z.number().positive().optional() }),
 ]);
 export type GeneratedQuestion = z.infer<typeof generatedQuestionSchema>;
 export type Criterion = z.infer<typeof criteriaSchema>[number];

@@ -12,6 +12,7 @@ import { buildPlan, fallbackConcepts, nextConcept, weaknessWeight, type PlanConc
 import { RECENT_DAYS, normalizeQuestionText, questionHash } from "@/lib/server/question-guard";
 import { generateDistinctQuestion, type GenerationOutcome } from "@/lib/server/question-generation-core";
 import { buildQuestionPrompt, questionSchemaFor } from "@/lib/server/question-model";
+import { finalizeQuestion, type ModelQuestion } from "@/lib/server/question-validator";
 import { questionTypeFor, rulesFor, weakestConcepts } from "@/lib/tutor/modes";
 import { memoryContextForSubject } from "@/lib/server/pedagogical-memory";
 
@@ -170,9 +171,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     : "";
   const sinceRecent = new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString();
 
-  let outcome: GenerationOutcome<GeneratedQuestion>;
+  let outcome: GenerationOutcome<ModelQuestion>;
   try {
-    outcome = await generateDistinctQuestion<GeneratedQuestion>(plannedSlot, fallbackConcepts(weighted, plannedSlot.conceptId), {
+    outcome = await generateDistinctQuestion<ModelQuestion>(plannedSlot, fallbackConcepts(weighted, plannedSlot.conceptId), {
       usedSourceKeys,
       sessionQuestions: sessionPrompts,
       retrieve: async (conceptId) => {
@@ -189,7 +190,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       },
       generate: (request) => {
         const concept = conceptById.get(request.conceptId)!;
-        return generateGroqJson(buildQuestionPrompt({ type: request.type, concept, passages: request.passages, avoid: request.avoid, memory, attempt: request.attempt }), questionSchemaFor(request.type, request.conceptId), {
+        return generateGroqJson(buildQuestionPrompt({ type: request.type, concept, passages: request.passages, avoid: request.avoid, memory, attempt: request.attempt }), questionSchemaFor(request.type, request.passages), {
           purpose: "question",
           userId: userId.data,
           maxCompletionTokens: request.type === "mcq" ? GROQ_MAX_COMPLETION_TOKENS.questionMcq : GROQ_MAX_COMPLETION_TOKENS.questionOpen,
@@ -215,7 +216,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         : "Tous les passages pertinents de cette matière ont déjà servi dans cette séance : aucune nouvelle question distincte n’est possible.";
     return apiError("no-distinct-question", message, 409);
   }
-  const question = { ...outcome.question, conceptIds: [outcome.conceptId] } as GeneratedQuestion;
+  // Options mélangées côté serveur (crypto.randomInt), lettre correcte recalculée, concept imposé.
+  const question = finalizeQuestion(outcome.question, outcome.conceptId);
   const sources = outcome.passages;
   const normalizedPrompt = normalizeQuestionText(question.prompt);
   const payload = encryptAssessmentPayload({ ...question, sources });
