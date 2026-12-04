@@ -1,0 +1,1 @@
+create unique index documents_one_processing_per_user_uidx on public.documents (user_id) where status = 'processing';

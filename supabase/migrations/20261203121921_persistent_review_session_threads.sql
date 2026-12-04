@@ -17,7 +17,4 @@ alter table public.messages
 create unique index messages_session_user_client_message_uidx
   on public.messages (session_id, user_id, client_message_id);
 
-alter table public.review_sessions enable row level security;
-alter table public.messages enable row level security;
-
-grant select, insert, update, delete on table public.review_sessions, public.messages to authenticated;
+ grant select, insert, update, delete on table public.review_sessions, public.messages to authenticated;

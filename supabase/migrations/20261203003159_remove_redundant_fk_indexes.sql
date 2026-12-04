@@ -1,0 +1,10 @@
+begin;
+drop index public.profiles_user_id_fk_idx;
+drop index public.messages_user_id_fk_idx;
+drop index public.session_concepts_user_id_fk_idx;
+drop index public.assessments_user_id_fk_idx;
+drop index public.assessment_concepts_user_id_fk_idx;
+drop index public.concept_progress_user_id_fk_idx;
+drop index public.review_schedule_user_id_fk_idx;
+drop index public.document_concepts_user_id_fk_idx;
+commit;

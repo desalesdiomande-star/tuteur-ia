@@ -1,0 +1,1 @@
+create unique index documents_user_sha256_uidx on public.documents(user_id, sha256);
