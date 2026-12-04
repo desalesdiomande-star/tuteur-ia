@@ -212,3 +212,17 @@ Constat : journal `[groq-json] rate-limit { limitType: 'requests/minute', retryA
 | C2 | Réponse ambiguë (« B ou C », « je sais pas ») en quiz : HTTP 422, étape `ambiguous`, message « précise une seule lettre… Aucune note n'a été attribuée ». À la remise d'un examen, une réponse illisible vaut 0, notée « Réponse non reconnue ». | Pas de note devinée. Un examen remis doit être noté. |
 | C3 | Examen, **rien avant la remise**. (a) `assess` traite le mode examen **avant** tout renvoi d'un résultat existant et ne renvoie que `saved_for_exam`. (b) `questions`, sur une requête rejouée pendant l'examen, renvoie la question expurgée (sans `score`, `result` ni sources). (c) La page de séance expurge les messages tant que l'examen est actif (`redactMessagesForSession`). (d) `ExamWorkspace` n'affiche la correction que si l'examen est terminé. (e) `finalize-exam` corrige **toute** la copie en mémoire, met chaque correction de côté chiffrée (`assessments.pending_result`) pour ne pas re-solliciter Groq en cas d'échec, puis publie tout d'un coup (résultats, messages, progression) et clôt la séance. Un échec en cours de route ne laisse donc aucune correction visible. | Supprime les 5 chemins de fuite relevés à l'audit. |
 | C4 | Les sources ne partent plus avec la question (quiz comme examen, elles serviraient d'indice). Elles arrivent avec la correction, dans **une seule** section en fin de correction. Interface : « Réponse enregistrée. » seulement pendant l'épreuve. Les points des critères s'accordent (« 1/1 point », « 2/3 points »). Les lignes de correction gardent la taille de texte de la séance. | Une seule section de sources, accords, tailles homogènes. |
+
+## Partie 6 – Tests de non-régression (`npm test`, 110 tests, aucun appel réseau)
+
+| Cas exigé | Test |
+|-----------|------|
+| Même question renvoyée 5 fois → une seule gardée, régénération, message clair | `test/question-uniqueness.test.ts` |
+| Bonne réponse toujours A → lettres équilibrées après mélange (400 tirages, 15–35 %) | `test/question-validator.test.ts`, `test/coherence-regression.test.ts` |
+| Note sur 20 partout (`formatScoreOn20`) + scan du code sans « /100 » ni « } % » | `test/score.test.ts` |
+| L'API d'examen ne révèle rien avant la remise ; note calculée sur toutes les questions | `test/exam-privacy.test.ts`, `test/exam.test.ts` |
+| Sortie du modèle avec `<think>`, balises ``` et texte autour → extraction correcte | `test/coherence-regression.test.ts`, `test/json-extraction.test.ts`, `test/groq-json.test.ts` |
+| 429 avec retry-after 2 s → réessai automatique | `test/groq-json.test.ts` |
+| QCM refusé : options en double, deux bonnes réponses, preuve absente des passages | `test/question-validator.test.ts` |
+| Grille dont la somme ≠ barème → refusée | `test/open-grading.test.ts` |
+| « c'est la C » reconnu après mélange | `test/question-validator.test.ts`, `test/coherence-regression.test.ts` |
