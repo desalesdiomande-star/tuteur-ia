@@ -587,3 +587,30 @@ body { background: var(--paper); color: var(--ink); }
   .memory-card-heading { flex-direction: column; }
 }
 .section-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Répétition espacée (tableau de bord) */
+.review-panel { display: grid; gap: 16px; margin-top: 25px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.review-panel .section-heading { margin-bottom: 0; }
+.review-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.review-group { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid #e5ece6; border-radius: 12px; background: #fbfdfb; }
+.review-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.review-group-heading h3 { margin: 0; font-size: 14px; }
+.review-group-heading .button { min-height: 34px; padding: 0 12px; font-size: 12px; }
+.review-group ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.review-group li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.review-group li small { color: #8a958e; font-size: 11px; white-space: nowrap; }
+.review-now { display: grid; justify-items: end; gap: 6px; }
+.review-now .notice { margin: 0; font-size: 12px; }
+.review-week h3 { margin: 0 0 8px; font-size: 13px; }
+.review-week ol { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.review-week li { display: grid; gap: 4px; min-height: 64px; padding: 8px; border: 1px solid #edf1ed; border-radius: 10px; font-size: 12px; }
+.review-week li.has-items { border-color: #cfe3d4; background: #f3f9f4; }
+.review-week li strong { font-size: 11px; text-transform: capitalize; }
+.review-week-empty { color: #b2bcb5; }
+@media (max-width: 760px) {
+  .review-panel { padding: 18px 16px; }
+  .review-week ol { grid-template-columns: minmax(0, 1fr); }
+  .review-week li { min-height: 0; grid-template-columns: 70px 1fr; }
+  .review-group-heading { flex-direction: column; align-items: flex-start; }
+  .review-now { justify-items: start; }
+}

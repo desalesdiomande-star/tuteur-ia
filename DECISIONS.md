@@ -92,5 +92,16 @@ Règle : en cas d'information manquante, l'option la plus sûre et la plus simpl
 | P3-4 | Utilisation : contexte compact (≤ 900 caractères, présenté comme des faits et non comme des consignes) ajouté aux messages du tuteur et à la génération de questions en modes Réviser et Ciblé (`MODE_RULES.usesMemory`). | Personnaliser sans gonfler les invites. |
 | P3-5 | Page `/subjects/[id]/memory` (lien « Ma mémoire » sur la page matière) en lecture, avec suppression par action serveur (RLS, limitation). Une mémoire supprimée réapparaît seulement après une **nouvelle** évaluation du concept ; il n'y a donc pas de rattrapage automatique à l'ouverture de la page, qui annulerait la suppression. Les 4 concepts déjà évalués au moins 2 fois recevront leur mémoire à leur prochaine évaluation. | Respecter la suppression demandée par l'utilisateur. |
 
+## Phase 4 – Répétition espacée
+
+| # | Décision | Raison |
+|---|----------|--------|
+| P4-1 | Migration `20261204005532_spaced_review_schedule` (appliquée via le MCP, md5 identique) : `review_schedule` étendue (`interval_days`, `consecutive_successes`, `recent_failures`, `last_score`, `last_assessed_at`), une ligne unique par (utilisateur, concept). | Étendre la table vide existante (D5). |
+| P4-2 | Tous les paramètres sont dans `public.compute_review_interval` (commentée) : < 60 % → 1 jour ; sinon 1/3/7/14/30 jours selon les réussites consécutives (≥ 60 %) ; ≥ 2 échecs sur les 3 dernières → 3 jours maximum. Vérifiée par `execute_sql` sur 8 cas, et miroir TypeScript `lib/tutor/spacing.ts` testé sur les mêmes cas. | Un seul endroit à modifier pour régler la règle. |
+| P4-3 | Trigger `assessment_concepts_refresh_schedule` → `on_assessment_concept_schedule_change()` → `refresh_review_schedule()` (SECURITY DEFINER, `search_path = pg_catalog, public`, EXECUTE retiré à `public/anon/authenticated`). Il est distinct du trigger de `concept_progress`, qui n'a pas été modifié. | Exigence de la mission. |
+| P4-4 | `review_schedule` : le rôle `authenticated` n'a plus que SELECT (INSERT/UPDATE/DELETE révoqués) ; les 4 politiques RLS propriétaire restent en place. Seule la base écrit le planning. | « Le client ne fait que lire. » Écart volontaire à la règle générale « GRANT complet ». |
+| P4-5 | Échéance = début du jour UTC (heure d'Abidjan) + intervalle. « À réviser aujourd'hui » = échéance avant demain 0 h UTC, retards compris. Le planning initial a été calculé pour les 5 concepts déjà évalués (tous dus le 4 décembre 2026). | Une date lisible plutôt qu'une heure. |
+| P4-6 | Tableau de bord : concepts dus groupés par matière (rattachement via chapitre, sinon document lié). « Réviser maintenant » crée une séance **Ciblé** avec `conceptIds` (20 au plus), suivie d'un planning sur 7 jours. Un concept sans matière rattachée apparaît dans le compteur mais sans bouton. | Une séance appartient à une seule matière. |
+
 ## Décisions des phases suivantes
 (complétées au fil de l'eau)

@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { AppShell } from "@/app/ui/AppShell";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
+import { ReviewNowButton } from "@/app/ui/ReviewNowButton";
+import { loadReviewPlan } from "@/lib/server/review-plan";
+import { formatScore } from "@/lib/tutor/memory";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +15,13 @@ const statistics = [
 ] as const;
 
 export default async function DashboardPage() {
-  const { supabase } = await getAuthenticatedClient();
-  const results = await Promise.all(
-    statistics.map(({ key }) => supabase.from(key).select("id", { count: "exact", head: true })),
-  );
+  const { supabase, userId } = await getAuthenticatedClient();
+  const now = new Date();
+  const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const [results, plan] = await Promise.all([
+    Promise.all(statistics.map(({ key }) => supabase.from(key).select("id", { count: "exact", head: true }))),
+    loadReviewPlan(supabase, userId, now),
+  ]);
   const hasError = results.some((result) => result.error);
 
   return (
@@ -35,6 +41,30 @@ export default async function DashboardPage() {
             <h2>{stat.label}</h2><p className="stat-caption">{stat.caption}</p>
           </article>
         ))}
+      </section>
+
+      <section className="review-panel" aria-labelledby="review-today-title">
+        <div className="section-heading"><div><p className="eyebrow">RÉPÉTITION ESPACÉE</p><h2 id="review-today-title">À réviser aujourd’hui</h2></div><span className="count-pill">{plan.error ? "—" : plan.due.length}</span></div>
+        {plan.error ? <div className="notice notice-error" role="alert">Le planning de révision n’a pas pu être chargé.</div>
+          : plan.dueBySubject.length ? <div className="review-groups">{plan.dueBySubject.map((group) => (
+            <article className="review-group" key={group.subjectId}>
+              <div className="review-group-heading"><h3>{group.subjectName}</h3><ReviewNowButton subjectId={group.subjectId} conceptIds={group.concepts.map((concept) => concept.conceptId)} /></div>
+              <ul>{group.concepts.map((concept) => (
+                <li key={concept.conceptId}><span>{concept.title}</span><small>{Date.parse(concept.dueAt) < todayStart ? "En retard" : "Aujourd’hui"}{concept.lastScore !== null ? ` · dernier score ${formatScore(concept.lastScore)} %` : ""}</small></li>
+              ))}</ul>
+            </article>
+          ))}</div>
+            : <div className="empty-card compact-empty"><span className="empty-icon" aria-hidden="true">◎</span><h2>Rien à réviser aujourd’hui.</h2><p>Les concepts évalués reviennent ici selon tes résultats : le lendemain après un échec, puis à 3, 7, 14 et 30 jours.</p></div>}
+
+        {!plan.error ? <div className="review-week" aria-label="Planning des 7 prochains jours">
+          <h3>7 prochains jours</h3>
+          <ol>{plan.days.map((day) => (
+            <li key={day.date} className={day.items.length ? "has-items" : undefined}>
+              <strong>{new Date(`${day.date}T00:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", timeZone: "UTC" })}</strong>
+              {day.items.length ? <span>{day.items.map((item) => item.title).join(", ")}</span> : <span className="review-week-empty">—</span>}
+            </li>
+          ))}</ol>
+        </div> : null}
       </section>
 
       <section className="welcome-panel">
