@@ -6,12 +6,14 @@ import { gradeOpen } from "@/lib/server/open-grading";
 import { refreshConceptMemories } from "@/lib/server/pedagogical-memory";
 import { GroqJsonError } from "@/lib/server/groq-json";
 import { calculateExamScore, isPastDeadline } from "@/lib/tutor/exam";
+import { examTotalError, isExamTotalValid, sumPoints } from "@/lib/tutor/exam-scale";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 /** Correction d'une question, rattachée à son identifiant public (navigation et récapitulatif). */
 export type ExamQuestionResult = { clientAssessmentId: string; score: number; result: Record<string, unknown> };
-export type FinalizedExam = { status: "ended"; score: number; questionCount: number; answeredCount: number; results: ExamQuestionResult[] };
+/** `finalPoints` / `totalPoints` : note finale = somme des points obtenus, sur un barème total de 20. */
+export type FinalizedExam = { status: "ended"; score: number; finalPoints: number | null; totalPoints: number | null; questionCount: number; answeredCount: number; results: ExamQuestionResult[] };
 export type FinalizeFailure = { step: string; message: string; status: number; groqError?: GroqJsonError };
 
 /**
@@ -36,13 +38,15 @@ async function runFinalize(supabase: Supabase, userId: string, sessionId: string
     .eq("session_id", session.id).eq("user_id", userId).order("created_at");
   if (readError) return { step: "save", message: "Les réponses de l’examen n’ont pas pu être chargées.", status: 500 };
   const assessments = rows ?? [];
-  const settings = session.mode_settings as { questionCount?: number; finalScore?: number; finalAnsweredCount?: number } | null;
+  const settings = session.mode_settings as { questionCount?: number; finalScore?: number; finalAnsweredCount?: number; finalPoints?: number; totalPoints?: number } | null;
 
   // Examen déjà rendu (double clic, requête rejouée) : la même correction, celle de TOUTES les questions.
   if (session.status !== "active") {
     return {
       status: "ended",
       score: settings?.finalScore ?? 0,
+      finalPoints: settings?.finalPoints ?? null,
+      totalPoints: settings?.totalPoints ?? null,
       questionCount: settings?.questionCount ?? assessments.length,
       answeredCount: settings?.finalAnsweredCount ?? assessments.filter((item) => Boolean(item.answer?.trim())).length,
       results: assessments.filter((item) => item.assessment_result).map((item) => ({
@@ -53,6 +57,10 @@ async function runFinalize(supabase: Supabase, userId: string, sessionId: string
   if (!session.started_at || !session.deadline) return { step: "state", message: "L’examen n’a pas encore démarré.", status: 409 };
   const expired = isPastDeadline(session.deadline);
   if (options.onlyIfExpired && !expired) return { step: "state", message: "L’examen est en cours.", status: 409 };
+  // Barème : pour un examen noté en points (toutes les questions ont un barème), la somme doit valoir 20.
+  const scaled = assessments.length > 0 && assessments.every((item) => item.max_points !== null && item.max_points !== undefined);
+  const maxima = assessments.map((item) => Number(item.max_points ?? 0));
+  if (scaled && !isExamTotalValid(maxima)) return { step: "scale", message: examTotalError(maxima), status: 409 };
 
   let scored: GradedExamItem[];
   try {
@@ -61,7 +69,7 @@ async function runFinalize(supabase: Supabase, userId: string, sessionId: string
       const existing = assessment.assessment_result
         ? { score: Number(assessment.score ?? 0), result: assessment.assessment_result as Record<string, unknown> }
         : assessment.pending_result ? decryptAssessmentPayload<{ score: number; result: Record<string, unknown> }>(assessment.pending_result) : null;
-      return { assessmentId: assessment.id, answer: assessment.answer, question, existing };
+      return { assessmentId: assessment.id, answer: assessment.answer, question, existing, maxPoints: assessment.max_points === null ? null : Number(assessment.max_points) };
     });
     // 1. Toute la copie est corrigée (questions sans réponse comprises) avant publication.
     scored = await gradeExamCopy(items, {
@@ -81,7 +89,10 @@ async function runFinalize(supabase: Supabase, userId: string, sessionId: string
   //    jamais de doublon dans assessments (aucune insertion ici), ni de seconde note.
   const now = new Date().toISOString();
   for (const item of scored) {
-    const { error } = await supabase.from("assessments").update({ score: item.score, assessment_result: item.result, assessed_at: now, pending_result: null })
+    const { error } = await supabase.from("assessments").update({
+      score: item.score, assessment_result: item.result, assessed_at: now, pending_result: null,
+      max_points: item.maxPoints, earned_points: item.earnedPoints,
+    })
       .eq("id", item.assessmentId).eq("user_id", userId).is("assessment_result", null);
     if (error) return { step: "save", message: "Une correction n’a pas pu être enregistrée. Réessaie.", status: 500 };
   }
@@ -105,12 +116,16 @@ async function runFinalize(supabase: Supabase, userId: string, sessionId: string
   const final = calculateExamScore(scored.map((item) => ({
     type: item.type, answered: item.answered, maxPoints: item.maxPoints, criterionMaxPoints: item.criterionMaxPoints, result: item.result,
   })), settings?.questionCount ?? scored.length);
-  const finalSettings = { ...settings, questionCount: final.questionCount, finalScore: final.score, finalAnsweredCount: final.answeredCount, preparationStatus: "ended" };
+  // Note finale = somme des points obtenus (jamais une moyenne), sur le barème total de 20.
+  const finalPoints = scaled ? sumPoints(scored.map((item) => item.earnedPoints)) : null;
+  const totalPoints = scaled ? sumPoints(scored.map((item) => item.maxPoints)) : null;
+  const finalScore = finalPoints !== null && totalPoints ? Math.round((finalPoints / totalPoints) * 10_000) / 100 : final.score;
+  const finalSettings = { ...settings, questionCount: final.questionCount, finalScore, finalPoints, totalPoints, finalAnsweredCount: final.answeredCount, preparationStatus: "ended" };
   const { error: closeError } = await supabase.from("review_sessions").update({ status: "ended", ended_at: now, mode_settings: finalSettings })
     .eq("id", session.id).eq("user_id", userId).eq("status", "active");
   if (closeError) return { step: "save", message: "L’examen est corrigé, mais n’a pas pu être clôturé.", status: 500 };
   return {
-    status: "ended", score: final.score, questionCount: final.questionCount, answeredCount: final.answeredCount,
+    status: "ended", score: finalScore, finalPoints, totalPoints, questionCount: final.questionCount, answeredCount: final.answeredCount,
     results: scored.map((item) => ({ clientAssessmentId: clientIds.get(item.assessmentId)!, score: item.score, result: item.result })),
   };
 }

@@ -8,7 +8,7 @@ import { gradeOpen } from "@/lib/server/open-grading";
 import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
 import { refreshConceptMemories } from "@/lib/server/pedagogical-memory";
 import { recognizeMcqAnswer, type GeneratedQuestion } from "@/lib/tutor/assessment";
-import { isPastDeadline } from "@/lib/tutor/exam";
+import { isPastDeadline, questionMaxPoints } from "@/lib/tutor/exam";
 import { AMBIGUOUS_MCQ_MESSAGE, mcqResult, mcqScore } from "@/lib/tutor/correction";
 
 export const maxDuration = 90;
@@ -71,17 +71,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   let score: number;
   let result: Record<string, unknown>;
+  // Barème de la question : colonne max_points, sinon celui de la question enregistrée (anciennes questions).
+  const maxPoints = assessment.max_points !== null && assessment.max_points !== undefined ? Number(assessment.max_points) : questionMaxPoints(question);
+  let earnedPoints: number;
   if (question.type === "mcq") {
     const selected = recognizeMcqAnswer(input.data.answer, question.options);
     if (!selected) return fail(AMBIGUOUS_MCQ_MESSAGE, 422, "ambiguous");
     const corrected = mcqResult(question, selected);
     score = mcqScore(corrected);
-    result = corrected;
+    earnedPoints = corrected.correct ? maxPoints : 0;
+    result = { ...corrected, points: earnedPoints, maxPoints };
   } else {
     try {
       const graded = await gradeOpen(question, input.data.answer, userId.data);
-      score = graded.score;
-      result = { type: "open", criteria: graded.details, sources: question.sources };
+      const rubricTotal = question.rubric.reduce((sum, criterion) => sum + criterion.maxPoints, 0) || maxPoints;
+      const criteriaPoints = graded.details.reduce((sum, criterion) => sum + criterion.points, 0);
+      earnedPoints = Math.max(0, Math.min(maxPoints, Math.round((criteriaPoints * maxPoints / rubricTotal) * 100) / 100));
+      score = Math.round((earnedPoints / maxPoints) * 10_000) / 100;
+      result = { type: "open", criteria: graded.details, sources: question.sources, points: earnedPoints, maxPoints };
     } catch (error) {
       if (error instanceof GroqJsonError) return groqErrorResponse("grading", error);
       return fail(error instanceof Error ? error.message : "La correction a échoué. Réessaie.", 502, "grading");
@@ -89,6 +96,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const { error: saveError } = await supabase.from("assessments").update({
     answer: input.data.answer, score, assessment_result: result, assessed_at: new Date().toISOString(),
+    max_points: maxPoints, earned_points: earnedPoints,
   }).eq("id", assessment.id).eq("user_id", userId.data).is("assessment_result", null);
   if (saveError) return fail("La note n’a pas pu être enregistrée. Réessaie avec la même réponse.", 500);
   const { data: questionMessage } = await supabase.from("messages").select("id,assessment_question")

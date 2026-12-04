@@ -5,7 +5,8 @@
  */
 export type QuestionKind = "mcq" | "open";
 export type PlanConcept = { id: string; weight: number };
-export type PlanSlot = { conceptId: string; type: QuestionKind };
+/** `points` : barème de la question (examen : la somme des barèmes du plan vaut 20). */
+export type PlanSlot = { conceptId: string; type: QuestionKind; points?: number };
 
 /** Poids d'un concept en mode ciblé : maîtrise 0 % → 5, 100 % → 1 (non mesuré → 1). */
 export function weaknessWeight(mastery: number | null | undefined) {

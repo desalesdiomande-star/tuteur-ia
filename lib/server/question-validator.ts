@@ -141,18 +141,18 @@ export function validateOpen(question: z.infer<typeof modelOpenSchema>, passages
   return issues;
 }
 
-export function validateModelQuestion(question: ModelQuestion, passages: unknown[]) {
-  return question.type === "mcq" ? validateMcq(question, passages) : validateOpen(question, passages);
+export function validateModelQuestion(question: ModelQuestion, passages: unknown[], scale = OPEN_QUESTION_POINTS) {
+  return question.type === "mcq" ? validateMcq(question, passages) : validateOpen(question, passages, scale);
 }
 
 /** Schéma complet pour la génération : forme, type imposé et validateur déterministe. */
-export function validatedQuestionSchema(type: "mcq" | "open", passages: unknown[]) {
+export function validatedQuestionSchema(type: "mcq" | "open", passages: unknown[], scale = OPEN_QUESTION_POINTS) {
   return modelQuestionSchema.superRefine((value, context) => {
     if (value.type !== type) {
       context.addIssue({ code: "custom", path: ["type"], message: "Le type doit être " + type + "." });
       return;
     }
-    for (const issue of validateModelQuestion(value, passages)) context.addIssue({ code: "custom", path: issue.path, message: issue.message });
+    for (const issue of validateModelQuestion(value, passages, scale)) context.addIssue({ code: "custom", path: issue.path, message: issue.message });
   });
 }
 
@@ -178,10 +178,12 @@ export type StoredQuestionFields = GeneratedQuestion & {
 };
 
 /** Question enregistrée : options mélangées côté serveur, lettre correcte recalculée, concept imposé. */
-export function finalizeQuestion(question: ModelQuestion, conceptId: string, rng: (max: number) => number = randomInt): StoredQuestionFields {
+export function finalizeQuestion(question: ModelQuestion, conceptId: string, rng: (max: number) => number = randomInt, points?: number): StoredQuestionFields {
   if (question.type === "open") {
+    // Barème = somme de la grille (le validateur a vérifié qu'elle vaut le barème demandé).
     return {
-      type: "open", prompt: question.prompt, conceptIds: [conceptId], evidence: question.evidence, points: OPEN_QUESTION_POINTS,
+      type: "open", prompt: question.prompt, conceptIds: [conceptId], evidence: question.evidence,
+      points: question.rubric.reduce((sum, criterion) => sum + criterion.points, 0),
       rubric: question.rubric.map((criterion, index) => ({ id: "c" + (index + 1), description: criterion.description, maxPoints: criterion.points })),
     };
   }
@@ -192,6 +194,6 @@ export function finalizeQuestion(question: ModelQuestion, conceptId: string, rng
   const optionReasons = Object.fromEntries(shuffled.flatMap((option, index) => option.correct ? [] : [[LETTERS[index]!, option.why]])) as Partial<Record<Letter, string>>;
   return {
     type: "mcq", prompt: question.prompt, conceptIds: [conceptId], options, correctOption: LETTERS[correctIndex]!,
-    explanation: question.explanation, optionReasons, evidence: question.evidence, points: MCQ_POINTS,
+    explanation: question.explanation, optionReasons, evidence: question.evidence, points: points ?? MCQ_POINTS,
   };
 }

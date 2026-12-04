@@ -11,6 +11,8 @@ export type QuestionPromptInput = {
   avoid: string[];
   memory?: string;
   attempt: "first" | "regeneration";
+  /** Barème de la question (points) ; pour une question ouverte, somme exigée de la grille. */
+  points?: number;
 };
 
 export function buildQuestionPrompt(input: QuestionPromptInput) {
@@ -33,7 +35,7 @@ export function buildQuestionPrompt(input: QuestionPromptInput) {
         "L’ordre des options n’a aucune importance : le serveur les mélange.",
       ].join("\n")
       : [
-        `Type : question ouverte. Grille de 3 à 5 critères distincts, points entiers, somme exactement ${OPEN_QUESTION_POINTS}.`,
+        `Type : question ouverte. Grille de 3 à 5 critères distincts, points entiers d’au moins 1, somme exactement ${input.points ?? OPEN_QUESTION_POINTS}.`,
         'JSON: {"type":"open","prompt":"…?","rubric":[{"description":"…","points":2},{"description":"…","points":2},{"description":"…","points":1}],"evidence":"…"}',
       ].join("\n"),
     "Passages réellement retrouvés :\n" + passages,
@@ -41,6 +43,6 @@ export function buildQuestionPrompt(input: QuestionPromptInput) {
 }
 
 /** Schéma de sortie : forme attendue + validateur déterministe (refus renvoyés au modèle). */
-export function questionSchemaFor(type: QuestionKind, passages: unknown[]) {
-  return validatedQuestionSchema(type, passages);
+export function questionSchemaFor(type: QuestionKind, passages: unknown[], points = OPEN_QUESTION_POINTS) {
+  return validatedQuestionSchema(type, passages, points);
 }

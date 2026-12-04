@@ -39,9 +39,9 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       .eq("session_id", session.id).eq("user_id", userId).order("sequence_no", { ascending: true }),
     supabase.from("assessments").select("client_assessment_id,answer,score,assessment_result").eq("session_id", session.id).eq("user_id", userId),
   ]);
-  const settings = session.mode_settings as { finalScore?: number; finalAnsweredCount?: number; questionCount?: number };
+  const settings = session.mode_settings as { finalScore?: number; finalAnsweredCount?: number; questionCount?: number; finalPoints?: number; totalPoints?: number };
   const initialExamFinal = session.mode === "examen" && session.status !== "active"
-    ? { score: settings.finalScore ?? 0, questionCount: settings.questionCount ?? (assessments ?? []).length, answeredCount: settings.finalAnsweredCount ?? (assessments ?? []).filter((item) => Boolean(item.answer)).length }
+    ? { score: settings.finalScore ?? 0, finalPoints: settings.finalPoints ?? null, totalPoints: settings.totalPoints ?? null, questionCount: settings.questionCount ?? (assessments ?? []).length, answeredCount: settings.finalAnsweredCount ?? (assessments ?? []).filter((item) => Boolean(item.answer)).length }
     : null;
   const assessmentByClientId = new Map((assessments ?? []).map((assessment) => [assessment.client_assessment_id, assessment]));
 

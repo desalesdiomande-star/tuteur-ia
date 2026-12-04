@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { stepForStatus, localRateLimitError } from "@/lib/server/api-error";
 import { consumeRouteAttempt } from "@/lib/server/rate-limit";
+import { examTotalError, isExamTotalValid, rebalanceExamPoints } from "@/lib/tutor/exam-scale";
 import { createClient } from "@/lib/supabase/server";
 
 const bodySchema = z.object({ allowPartial: z.boolean().default(false) }).strict();
@@ -43,6 +44,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (readyCount !== count) return errorJson("Une question préparée n’a pas pu être affichée. Actualise la séance avant de démarrer.", 409);
   if (readyCount < plannedCount && !body.data.allowPartial) {
     return errorJson("Certaines questions manquent. Réessaie la préparation ou choisis de commencer avec les questions prêtes.", 409);
+  }
+
+  // Barème : la somme des points des questions doit valoir 20. Départ partiel : les QCM sont rééquilibrés
+  // (les grilles des questions ouvertes sont déjà enregistrées) ; si c'est impossible, l'examen est refusé.
+  const { data: scaleRows, error: scaleError } = await supabase.from("assessments").select("id,client_assessment_id,question_type,max_points")
+    .eq("session_id", session.id).eq("user_id", userId.data).order("created_at");
+  if (scaleError) return errorJson("Le barème des questions n’a pas pu être vérifié.", 500);
+  const rows = scaleRows ?? [];
+  if (rows.length && rows.every((row) => row.max_points !== null)) {
+    const current = rows.map((row) => Number(row.max_points));
+    if (!isExamTotalValid(current)) {
+      const balanced = rebalanceExamPoints(rows.map((row, index) => ({ type: row.question_type === "open" ? "open" as const : "mcq" as const, points: current[index]! })));
+      if (!balanced) return errorJson(examTotalError(current), 409);
+      for (const [index, row] of rows.entries()) {
+        if (balanced[index] === current[index]) continue;
+        const { error } = await supabase.from("assessments").update({ max_points: balanced[index] }).eq("id", row.id).eq("user_id", userId.data);
+        if (error) return errorJson("Le barème des questions n’a pas pu être ajusté. Réessaie.", 500);
+        const { data: message } = await supabase.from("messages").select("id,assessment_question")
+          .eq("session_id", session.id).eq("user_id", userId.data).eq("client_message_id", row.client_assessment_id).maybeSingle();
+        if (message?.assessment_question && typeof message.assessment_question === "object") {
+          await supabase.from("messages").update({ assessment_question: { ...(message.assessment_question as Record<string, unknown>), points: balanced[index] } })
+            .eq("id", message.id).eq("user_id", userId.data);
+        }
+      }
+    }
   }
 
   const startedAt = new Date();

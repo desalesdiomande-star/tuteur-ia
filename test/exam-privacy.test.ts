@@ -76,7 +76,7 @@ test("finalize: a grading failure midway publishes nothing; the retry reuses the
   // Seule la correction du QCM a été mise de côté (chiffrée côté route) ; rien n'est publié.
   assert.deepEqual([...pending.keys()], ["a1"]);
   const retried = await gradeExamCopy(items().map((item) => ({ ...item, existing: pending.get(item.assessmentId) ?? null })), {
-    gradeOpen: async () => { openCalls += 1; return { score: 80, details: [] }; },
+    gradeOpen: async () => { openCalls += 1; return { score: 80, details: [{ id: "c1", points: 2 }, { id: "c2", points: 2 }, { id: "c3", points: 0 }] }; },
     savePending: async (id, graded) => { pending.set(id, graded); },
   });
   assert.equal(openCalls, 2);

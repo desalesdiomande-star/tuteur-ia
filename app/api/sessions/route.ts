@@ -11,7 +11,8 @@ export const maxDuration = 120;
 const inputSchema = z.object({
   subjectId: z.uuid(),
   mode: z.enum(TUTOR_MODES),
-  questionCount: z.number().int().min(1).max(50).optional(),
+  // Au plus 20 questions : le barème total d'un examen vaut 20 points, au moins 1 point par question.
+  questionCount: z.number().int().min(1).max(20).optional(),
   durationMinutes: z.number().int().min(1).max(240).optional(),
   /** Concepts imposés (séance ciblée lancée depuis « À réviser aujourd'hui »). */
   conceptIds: z.array(z.uuid()).min(1).max(20).optional(),

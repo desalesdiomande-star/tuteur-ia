@@ -24,6 +24,9 @@ export function questionEarnedPoints(question: ExamQuestionScore) {
   const maximum = Math.max(0, question.maxPoints ?? (question.type === "mcq" ? MCQ_POINTS : OPEN_QUESTION_POINTS));
   if (!question.answered || !maximum) return 0;
   const result = question.result ?? {};
+  // Points enregistrés à la correction : la source de vérité (bornés par le barème).
+  if (typeof result.points === "number" && Number.isFinite(result.points)) return Math.max(0, Math.min(maximum, result.points));
+  if (result.unanswered === true || result.ambiguous === true) return 0;
   if (question.type === "mcq") return result.selected && result.selected === result.correctOption ? maximum : 0;
   const criteria = Array.isArray(result.criteria) ? result.criteria : [];
   const earned = criteria.reduce((sum: number, item) => {

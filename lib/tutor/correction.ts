@@ -1,6 +1,8 @@
 /**
  * Corrections montrées à l'étudiant et règles de confidentialité de l'examen (module pur, testable).
  */
+import { earnedPointsOf } from "./exam-scale.ts";
+
 type Letter = "A" | "B" | "C" | "D";
 
 export type McqForCorrection = {
@@ -92,6 +94,8 @@ export type RecapQuestion = {
   type: "mcq" | "open";
   options?: Record<Letter, string>;
   answer?: string;
+  /** Barème de la question (points). */
+  points?: number;
   result?: { score: number; result: Record<string, unknown> };
 };
 
@@ -102,8 +106,26 @@ export type RecapRow = {
   yourAnswer: string;
   correctAnswer: string;
   score: number | null;
+  /** Barème de la question et points obtenus (null tant que la question n'est pas corrigée). */
+  maxPoints: number;
+  earnedPoints: number | null;
   verdict: QuestionVerdict;
 };
+
+/** Barème d'une question : enregistré dans la correction, sinon dans la question, sinon barème historique. */
+export function questionScale(question: RecapQuestion) {
+  const fromResult = question.result?.result.maxPoints;
+  if (typeof fromResult === "number" && fromResult > 0) return fromResult;
+  if (typeof question.points === "number" && question.points > 0) return question.points;
+  return question.type === "mcq" ? 2 : 5;
+}
+
+/** Totaux du récapitulatif : note finale = somme des points obtenus, sur la somme des barèmes. */
+export function recapTotals(rows: RecapRow[]) {
+  const total = Math.round(rows.reduce((sum, row) => sum + row.maxPoints, 0) * 100) / 100;
+  const earned = Math.round(rows.reduce((sum, row) => sum + (row.earnedPoints ?? 0), 0) * 100) / 100;
+  return { earned, total, complete: rows.every((row) => row.earnedPoints !== null) };
+}
 
 function shorten(text: string, max = 90) {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -129,6 +151,7 @@ export function examRecap(questions: RecapQuestion[]): RecapRow[] {
     return {
       index, clientAssessmentId: question.clientAssessmentId, typeLabel: question.type === "mcq" ? "QCM" : "Question ouverte",
       yourAnswer, correctAnswer, score: question.result ? question.result.score : null, verdict,
+      maxPoints: questionScale(question), earnedPoints: earnedPointsOf(question.result, questionScale(question)),
     };
   });
 }

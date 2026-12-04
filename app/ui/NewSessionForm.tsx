@@ -80,7 +80,7 @@ export function NewSessionForm({
       </fieldset>
 
       {mode === "examen" ? <div className="form-grid">
-        <label className="field"><span>Nombre de questions</span><input type="number" min={1} max={50} value={questionCount} onChange={(event) => setQuestionCount(Number(event.currentTarget.value))} /></label>
+        <label className="field"><span>Nombre de questions <small>20 maximum : barème total de 20 points</small></span><input type="number" min={1} max={20} value={questionCount} onChange={(event) => setQuestionCount(Number(event.currentTarget.value))} /></label>
         <label className="field"><span>Durée (minutes)</span><input type="number" min={1} max={240} value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.currentTarget.value))} /></label>
       </div> : null}
 

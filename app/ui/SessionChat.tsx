@@ -9,7 +9,8 @@ import { remainingExamQuestionIndexes } from "@/lib/tutor/exam-preparation";
 import { plural } from "@/lib/tutor/exam";
 import { formatFrenchNumber, formatScoreOn20 } from "@/lib/tutor/score";
 import { recognizeMcqAnswer } from "@/lib/tutor/assessment";
-import { VERDICT_LABELS, examRecap, mergeExamResults, questionVerdict, submitConfirmation } from "@/lib/tutor/correction";
+import { VERDICT_LABELS, examRecap, mergeExamResults, questionScale, questionVerdict, recapTotals, submitConfirmation } from "@/lib/tutor/correction";
+import { earnedPointsOf, formatPoints, formatQuestionPoints } from "@/lib/tutor/exam-scale";
 import { rulesFor } from "@/lib/tutor/modes";
 import { SourceList } from "@/app/ui/SourceList";
 
@@ -30,6 +31,8 @@ export type SessionChatMessage = {
     sources: unknown[];
     concepts: string[];
     answer?: string;
+    /** Barème de la question (points). */
+    points?: number;
     result?: { score: number; result: Record<string, unknown> };
   } | null;
 };
@@ -85,7 +88,7 @@ export function SessionChat({
   examStartedAt: string | null;
   examDeadline: string | null;
   serverNow: string;
-  initialExamFinal: { score: number; questionCount: number; answeredCount: number } | null;
+  initialExamFinal: ExamFinal | null;
 }) {
   const router = useRouter();
   const [messages, setMessages] = useState(initialMessages);
@@ -105,7 +108,7 @@ export function SessionChat({
   const [assessmentBusy, setAssessmentBusy] = useState(false);
   const [assessmentError, setAssessmentError] = useState("");
   const [examRemaining, setExamRemaining] = useState<number | null>(null);
-  const [examFinal, setExamFinal] = useState<{ score: number; questionCount: number; answeredCount: number } | null>(initialExamFinal);
+  const [examFinal, setExamFinal] = useState<ExamFinal | null>(initialExamFinal);
   const [examStarted, setExamStarted] = useState(Boolean(examStartedAt));
   const [activeExamDeadline, setActiveExamDeadline] = useState(examDeadline);
   const [serverClockOffset, setServerClockOffset] = useState(() => Date.parse(serverNow) - Date.now());
@@ -132,7 +135,7 @@ export function SessionChat({
   const registerExamSubmit = useCallback((submit: (() => void) | null) => { examSubmitRef.current = submit; setExamSubmitAvailable(Boolean(submit)); }, []);
   const showExamResults = useCallback((result: ExamEndResult) => {
     setEnded(true); setReady(false);
-    setExamFinal({ score: result.score, questionCount: result.questionCount, answeredCount: result.answeredCount });
+    setExamFinal({ score: result.score, finalPoints: result.finalPoints ?? null, totalPoints: result.totalPoints ?? null, questionCount: result.questionCount, answeredCount: result.answeredCount });
     // Correction de toutes les questions affichée immédiatement, sans attendre le rechargement de la page.
     if (result.results?.length) setMessages((current) => mergeExamResults(current, result.results!));
   }, []);
@@ -156,7 +159,7 @@ export function SessionChat({
         const result = await response.json().catch(() => null) as (Partial<ExamEndResult> & { error?: string; status?: string }) | null;
         if (!response.ok || result?.status !== "ended") setError(result?.error ?? "La correction automatique de l'examen a échoué. Termine-le à nouveau.");
         else {
-          showExamResults({ score: result.score ?? 0, questionCount: result.questionCount ?? 0, answeredCount: result.answeredCount ?? 0, results: result.results });
+          showExamResults({ score: result.score ?? 0, finalPoints: result.finalPoints ?? null, totalPoints: result.totalPoints ?? null, questionCount: result.questionCount ?? 0, answeredCount: result.answeredCount ?? 0, results: result.results });
           setNotice("Temps écoulé : l'examen est corrigé.");
           router.refresh();
         }
@@ -428,7 +431,7 @@ export function SessionChat({
         {mode === "examen" && examStarted && !ended && examSubmitAvailable ? <button className="button button-primary session-end-button exam-submit-header" type="button" disabled={examSubmitting} onClick={() => examSubmitRef.current?.()}>{examSubmitting ? "Correction…" : "Rendre l’examen"}</button> : null}
         {mode !== "examen" && !ended ? <button className="button button-secondary session-end-button" type="button" disabled={busy} onClick={endSession}>{busy ? "Patiente…" : "Terminer la séance"}</button> : null}
       </div>
-      {examFinal ? <div className="notice" role="status">Note : {formatScoreOn20(examFinal.score)} — {plural(examFinal.questionCount, "question")} ({plural(examFinal.answeredCount, "réponse donnée", "réponses données")})</div> : null}
+      {examFinal ? <div className="notice exam-final-note" role="status"><strong>Note finale : {formatExamFinal(examFinal)}</strong> — somme des points obtenus aux {plural(examFinal.questionCount, "question")} ({plural(examFinal.answeredCount, "réponse donnée", "réponses données")})</div> : null}
 
       {notice ? <p className="session-notice" role="status">{notice}</p> : null}
       {error ? (
@@ -531,7 +534,15 @@ export function SessionChat({
   );
 }
 
-type ExamEndResult = { score: number; questionCount: number; answeredCount: number; results?: { clientAssessmentId: string; score: number; result: Record<string, unknown> }[] };
+/** Note finale : `finalPoints` = somme des points obtenus, sur `totalPoints` (20). Anciens examens : pourcentage. */
+export type ExamFinal = { score: number; finalPoints?: number | null; totalPoints?: number | null; questionCount: number; answeredCount: number };
+type ExamEndResult = ExamFinal & { results?: { clientAssessmentId: string; score: number; result: Record<string, unknown> }[] };
+
+function formatExamFinal(final: ExamFinal) {
+  return typeof final.finalPoints === "number" && typeof final.totalPoints === "number"
+    ? `${formatPoints(final.finalPoints)}/${formatPoints(final.totalPoints)}`
+    : formatScoreOn20(final.score);
+}
 
 function ExamWorkspace({ questions, sessionId, ended, onEnded, registerSubmit, onSubmittingChange }: {
   questions: NonNullable<SessionChatMessage["assessment_question"]>[];
@@ -616,7 +627,7 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded, registerSubmit, o
       const result = await response.json().catch(() => null) as (ExamEndResult & { error?: string; status?: string }) | null;
       if (!response.ok || result?.status !== "ended") throw new Error(result?.error ?? "L’examen n’a pas pu être corrigé. Réessaie.");
       setActiveIndex(0);
-      onEnded({ score: result.score ?? 0, questionCount: result.questionCount ?? questions.length, answeredCount: result.answeredCount ?? questions.length - unansweredCount, results: result.results });
+      onEnded({ score: result.score ?? 0, finalPoints: result.finalPoints ?? null, totalPoints: result.totalPoints ?? null, questionCount: result.questionCount ?? questions.length, answeredCount: result.answeredCount ?? questions.length - unansweredCount, results: result.results });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "L’examen n’a pas pu être rendu. Réessaie.");
     } finally {
@@ -639,19 +650,27 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded, registerSubmit, o
   const selectedOption = question.options ? recognizeMcqAnswer(answer, question.options) : null;
   const recap = ended ? examRecap(questions.map((item) => ({ ...item, answer: answers[item.clientAssessmentId] ?? item.answer ?? "" }))) : [];
   const isLast = activeIndex === questions.length - 1;
+  const totals = recapTotals(recap);
+  const scale = questionScale(question);
 
   return <section className="exam-workspace">
     {ended && recap.length ? <section className="exam-recap" aria-label="Récapitulatif de la correction">
       <h2>Récapitulatif</h2>
       <div className="exam-recap-table-wrap"><table className="exam-recap-table">
-        <thead><tr><th scope="col">N°</th><th scope="col">Type</th><th scope="col">Ta réponse</th><th scope="col">Bonne réponse</th><th scope="col">Note</th></tr></thead>
+        <thead><tr><th scope="col">N°</th><th scope="col">Type</th><th scope="col">Ta réponse</th><th scope="col">Bonne réponse</th><th scope="col">Points obtenus</th><th scope="col">Barème</th></tr></thead>
         <tbody>{recap.map((row) => <tr key={row.clientAssessmentId} className={`verdict-${row.verdict}${row.index === activeIndex ? " active" : ""}`} onClick={() => void moveTo(row.index)}>
           <td><button type="button" className="exam-recap-link" onClick={(event) => { event.stopPropagation(); void moveTo(row.index); }} aria-label={`Voir le détail de la question ${row.index + 1} (${VERDICT_LABELS[row.verdict]})`}>{row.index + 1}</button></td>
           <td>{row.typeLabel}</td>
           <td className={row.verdict === "unanswered" ? "exam-recap-missing" : undefined}>{row.yourAnswer}</td>
           <td>{row.correctAnswer}</td>
-          <td className="exam-recap-score">{row.score === null ? "—" : formatScoreOn20(row.score)}</td>
+          <td className="exam-recap-score">{row.earnedPoints === null ? "Non corrigée" : formatQuestionPoints(row.earnedPoints, row.maxPoints)}</td>
+          <td>{plural(row.maxPoints, "point")}</td>
         </tr>)}</tbody>
+        <tfoot><tr>
+          <th scope="row" colSpan={4}>Note finale (somme des points obtenus)</th>
+          <td className="exam-recap-score">{formatPoints(totals.earned)}/{formatPoints(totals.total)}</td>
+          <td>{plural(totals.total, "point")}</td>
+        </tr></tfoot>
       </table></div>
     </section> : null}
 
@@ -667,7 +686,7 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded, registerSubmit, o
       })}
     </nav>
 
-    <div className="exam-question-header"><p className="eyebrow">QUESTION {activeIndex + 1}/{questions.length} · {question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"}</p><strong>{activeIndex + 1}/{questions.length}</strong></div>
+    <div className="exam-question-header"><p className="eyebrow">QUESTION {activeIndex + 1}/{questions.length} · {question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"} · {plural(scale, "POINT", "POINTS")}</p><strong>{activeIndex + 1}/{questions.length}</strong></div>
     <article className="exam-question-card">
       <p className="exam-question-prompt">{question.prompt}</p>
       {question.options ? <fieldset className="exam-options" disabled={locked}><legend>{ended ? "Options" : "Choisis une option"}</legend>
@@ -690,7 +709,7 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded, registerSubmit, o
       {error ? <p role="alert" className="form-error">{error}</p> : null}
       {/* Pendant l'épreuve : ni note, ni correction, ni source. Tout arrive après « Rendre l'examen ». */}
       {ended ? question.result
-        ? <div className="assessment-result" role="status"><strong>Note : {formatScoreOn20(question.result.score)}</strong><AssessmentResultDetails result={question.result.result} /></div>
+        ? <div className="assessment-result" role="status"><strong>Points : {formatQuestionPoints(earnedPointsOf(question.result, scale) ?? 0, scale)}</strong><AssessmentResultDetails result={question.result.result} /></div>
         : <p className="notice" role="status">La correction de cette question est en cours de chargement.</p> : null}
     </article>
     <div className="exam-navigation">
@@ -732,14 +751,14 @@ function AssessmentQuestionPanel({ question, sessionId, mode, onSaved }: {
     finally { setBusy(false); }
   }
   return <div className="assessment-question">
-    <p className="eyebrow">{question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"} · {question.concepts.join(", ")}</p>
+    <p className="eyebrow">{question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"} · {plural(questionScale(question), "point")} · {question.concepts.join(", ")}</p>
     {question.options ? <ul className="mcq-options">{(["A", "B", "C", "D"] as const).map((key) => <li key={key}>
       <button type="button" className={`mcq-option${answer.trim().toUpperCase() === key ? " selected" : ""}`} disabled={busy || Boolean(result)} onClick={() => setAnswer(key)}>
         <strong>{key}</strong><span>{question.options?.[key]}</span>
       </button>
     </li>)}</ul> : null}
     {result ? <div className="assessment-result" role="status">
-      <strong>Note : {formatScoreOn20(result.score)}</strong>
+      <strong>Points : {formatQuestionPoints(earnedPointsOf(result, questionScale({ ...question, result })) ?? 0, questionScale({ ...question, result }))}</strong>
       <AssessmentResultDetails result={result.result} />
     </div> : <form onSubmit={submit}>
       <label className="field"><span>Ta réponse</span><textarea value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} maxLength={4_000} rows={3} disabled={busy} /></label>

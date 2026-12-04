@@ -7,7 +7,8 @@ import { decryptAssessmentPayload, encryptAssessmentPayload } from "@/lib/server
 import { GroqJsonError, GROQ_MAX_COMPLETION_TOKENS, generateGroqJson } from "@/lib/server/groq-json";
 import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
 import type { GeneratedQuestion } from "@/lib/tutor/assessment";
-import { plural } from "@/lib/tutor/exam";
+import { MCQ_POINTS, OPEN_QUESTION_POINTS, plural, questionMaxPoints } from "@/lib/tutor/exam";
+import { MAX_EXAM_QUESTIONS, allocateExamPoints, examQuestionTypes } from "@/lib/tutor/exam-scale";
 import { isExamInProgress, redactQuestionForExam } from "@/lib/tutor/correction";
 import { buildPlan, fallbackConcepts, nextConcept, weaknessWeight, type PlanConcept, type PlanSlot } from "@/lib/tutor/question-plan";
 import { RECENT_DAYS, normalizeQuestionText, questionHash } from "@/lib/server/question-guard";
@@ -29,6 +30,8 @@ function publicQuestionFor(assessmentId: string, clientAssessmentId: string, que
     assessmentId, clientAssessmentId,
     type: question.type, prompt: question.prompt,
     ...(question.type === "mcq" ? { options: question.options } : {}),
+    // Barème affiché avec la question (« 3 points ») ; jamais la réponse.
+    points: question.points ?? questionMaxPoints(question),
     // Sources jamais envoyées avec la question (elles serviraient d'indice) : elles arrivent avec la correction.
     sources: [] as unknown[],
     concepts: question.conceptIds.map((id) => conceptTitles.get(id)).filter((title): title is string => Boolean(title)),
@@ -153,18 +156,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   let slot: PlanSlot | undefined;
   if (session.mode === "examen") {
     let plan = Array.isArray(settings.plan) ? settings.plan.filter((item) => eligible.some((concept) => concept.id === item.conceptId)) : [];
-    if (plan.length < (settings.questionCount ?? 10)) {
-      plan = buildPlan(weighted, settings.questionCount ?? 10, (index) => questionTypeFor(session.mode, index) ?? "open");
+    const plannedCount = Math.min(settings.questionCount ?? 10, MAX_EXAM_QUESTIONS);
+    // Plan complet avec barème : la somme des points des questions vaut exactement 20.
+    if (plan.length < plannedCount || plan.some((item) => typeof item.points !== "number")) {
+      const types = examQuestionTypes(plannedCount);
+      const points = allocateExamPoints(types);
+      if (!points) return apiError("scale", "Le barème de cet examen ne peut pas totaliser 20 points avec ce nombre de questions.", 409);
+      plan = buildPlan(weighted, plannedCount, (index) => types[index] ?? "mcq").map((item, index) => ({ ...item, points: points[index]! }));
       await supabase.from("review_sessions").update({ mode_settings: { ...settings, plan } })
         .eq("id", session.id).eq("user_id", userId.data).is("started_at", null);
     }
     slot = plan[questionIndex];
   } else {
     const conceptId = nextConcept(weighted, history);
-    if (conceptId) slot = { conceptId, type: questionTypeFor(session.mode, questionIndex) ?? "open" };
+    const type = questionTypeFor(session.mode, questionIndex) ?? "open";
+    if (conceptId) slot = { conceptId, type, points: type === "mcq" ? MCQ_POINTS : OPEN_QUESTION_POINTS };
   }
   if (!slot) return apiError("concepts", "Aucun concept n’est disponible pour cette question.", 409);
   const plannedSlot = slot;
+  const plannedPoints = slot.points ?? (slot.type === "mcq" ? MCQ_POINTS : OPEN_QUESTION_POINTS);
 
   const conceptById = new Map(concepts.map((concept) => [concept.id, concept]));
   const sessionPrompts = [
@@ -196,7 +206,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       },
       generate: (request) => {
         const concept = conceptById.get(request.conceptId)!;
-        return generateGroqJson(buildQuestionPrompt({ type: request.type, concept, passages: request.passages, avoid: request.avoid, memory, attempt: request.attempt }), questionSchemaFor(request.type, request.passages), {
+        return generateGroqJson(buildQuestionPrompt({ type: request.type, concept, passages: request.passages, avoid: request.avoid, memory, attempt: request.attempt, points: plannedPoints }), questionSchemaFor(request.type, request.passages, plannedPoints), {
           purpose: "question",
           userId: userId.data,
           maxCompletionTokens: request.type === "mcq" ? GROQ_MAX_COMPLETION_TOKENS.questionMcq : GROQ_MAX_COMPLETION_TOKENS.questionOpen,
@@ -223,7 +233,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return apiError("no-distinct-question", message, 409);
   }
   // Options mélangées côté serveur (crypto.randomInt), lettre correcte recalculée, concept imposé.
-  const question = finalizeQuestion(outcome.question, outcome.conceptId);
+  const question = finalizeQuestion(outcome.question, outcome.conceptId, undefined, plannedPoints);
   const sources = outcome.passages;
   const normalizedPrompt = normalizeQuestionText(question.prompt);
   const payload = encryptAssessmentPayload({ ...question, sources });
@@ -233,7 +243,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     assessment_type: assessmentType, question_type: question.type,
     client_assessment_id: input.data.clientAssessmentId, question_payload: payload,
     question_normalized: normalizedPrompt, question_hash: questionHash(question.prompt),
-    concept_ids: question.conceptIds, source_keys: outcome.sourceKeys,
+    concept_ids: question.conceptIds, source_keys: outcome.sourceKeys, max_points: question.points ?? plannedPoints,
   }).select("id").single();
   if (insertError?.code === "23505") {
     // Empreinte déjà présente dans la séance (requêtes concurrentes) : jamais de doublon enregistré.
