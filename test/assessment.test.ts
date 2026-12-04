@@ -38,16 +38,17 @@ test("recalculates grade and clamps every criterion to its stored maximum", () =
     { id: "c2", description: "Raisonnement", maxPoints: 3 },
     { id: "c3", description: "Exemple", maxPoints: 1 },
   ];
+  const answer = "Voici ma preuve, avec un exemple concret.";
   const result = calculateGrade(rubric, { criteria: [
     { id: "c1", points: 8, justification: "Bien", evidence: "preuve" },
     { id: "c2", points: -4, justification: "À revoir", evidence: "" },
     { id: "c3", points: 1, justification: "Bien", evidence: "exemple" },
-  ] });
+  ] }, answer);
   assert.equal(result.score, 50);
   assert.deepEqual(result.details.map((criterion) => criterion.points), [2, 0, 1]);
   assert.throws(() => calculateGrade(rubric, { criteria: [
     { id: "other", points: 1, justification: "Non", evidence: "" },
     { id: "c2", points: 1, justification: "Oui", evidence: "" },
     { id: "c3", points: 1, justification: "Oui", evidence: "" },
-  ] }));
+  ] }, "réponse"));
 });

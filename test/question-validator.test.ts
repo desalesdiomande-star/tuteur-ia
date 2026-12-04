@@ -84,7 +84,10 @@ test("validator errors are sent back through the schema (the model gets a second
 
 test("shuffle: correct answer always first from the model → balanced letters over 400 shuffles (15–35 % each)", () => {
   const counts = { A: 0, B: 0, C: 0, D: 0 };
-  for (let run = 0; run < 400; run += 1) counts[finalizeQuestion(mcq(), "c1").correctOption as keyof typeof counts] += 1;
+  for (let run = 0; run < 400; run += 1) {
+    const stored = finalizeQuestion(mcq(), "c1");
+    if (stored.type === "mcq") counts[stored.correctOption] += 1;
+  }
   for (const [letter, count] of Object.entries(counts)) {
     const share = count / 400;
     assert.ok(share >= 0.15 && share <= 0.35, `${letter} correcte dans ${Math.round(share * 100)} % des cas`);
@@ -103,7 +106,8 @@ test("after shuffle the correct letter is recomputed, reasons follow their optio
   assert.equal(stored.points, 2);
   assert.equal(stored.optionReasons?.C, undefined);
   for (const [letter, reason] of Object.entries(stored.optionReasons ?? {})) {
-    const option = mcq().options.find((item) => item.text === stored.options[letter as "A"]);
+    const shown: string = stored.options[letter as "A"];
+    const option = mcq().options.find((item) => item.text === shown);
     assert.equal(option?.why, reason);
   }
   assert.equal(recognizeMcqAnswer("c'est la C", stored.options), "C");

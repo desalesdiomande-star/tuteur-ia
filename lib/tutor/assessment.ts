@@ -73,23 +73,47 @@ export function recognizeMcqAnswer(answer: string, options: Record<OptionKey, st
   return contained.length === 1 ? contained[0]! : null;
 }
 
-export function calculateGrade(criteria: Criterion[], grade: Grade) {
+/** Une preuve compte si elle figure (normalisée, au moins 3 caractères) dans la réponse de l'étudiant. */
+export function evidenceInAnswer(evidence: string, answer: string) {
+  const needle = normalizeAnswerText(evidence);
+  return needle.length >= 3 && ` ${normalizeAnswerText(answer)} `.includes(` ${needle} `);
+}
+
+export const NO_EVIDENCE_NOTE = "Aucun extrait de ta réponse ne justifie ce critère : 0 point.";
+
+/**
+ * Total recalculé par le serveur : chaque critère est borné à [0, max] ; un critère sans preuve
+ * réellement présente dans la réponse vaut 0 (pas de points de politesse).
+ */
+export function calculateGrade(criteria: Criterion[], grade: Grade, answer: string) {
   const byId = new Map(grade.criteria.map((entry) => [entry.id, entry]));
   if (byId.size !== criteria.length || criteria.some((criterion) => !byId.has(criterion.id))) {
     throw new Error("La grille de correction reçue ne correspond pas à la grille enregistrée.");
   }
   const details = criteria.map((criterion) => {
     const result = byId.get(criterion.id)!;
+    const proven = evidenceInAnswer(result.evidence, answer);
+    const points = proven ? Math.max(0, Math.min(criterion.maxPoints, result.points)) : 0;
     return {
       id: criterion.id,
       description: criterion.description,
       maxPoints: criterion.maxPoints,
-      points: Math.max(0, Math.min(criterion.maxPoints, result.points)),
-      justification: result.justification,
-      evidence: result.evidence,
+      points,
+      justification: !proven && result.points > 0 ? `${result.justification} ${NO_EVIDENCE_NOTE}` : result.justification,
+      evidence: proven ? result.evidence : "",
     };
   });
   const max = details.reduce((sum, item) => sum + item.maxPoints, 0);
   const awarded = details.reduce((sum, item) => sum + item.points, 0);
-  return { details, score: Math.round((awarded / max) * 10000) / 100 };
+  return { details, score: max ? Math.round((awarded / max) * 10000) / 100 : 0 };
 }
+
+/** Correction à 0 sans appel au modèle (réponse vide ou hors sujet), avec l'explication pour chaque critère. */
+export function zeroGrade(criteria: Criterion[], reason: string) {
+  return {
+    details: criteria.map((criterion) => ({ id: criterion.id, description: criterion.description, maxPoints: criterion.maxPoints, points: 0, justification: reason, evidence: "" })),
+    score: 0,
+  };
+}
+
+export { normalizeAnswerText };
