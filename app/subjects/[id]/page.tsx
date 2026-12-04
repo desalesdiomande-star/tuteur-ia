@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { AppShell } from "@/app/ui/AppShell";
 import { AddChapterDialog, DeleteChapterDialog, EditChapterDialog } from "@/app/ui/ChapterForms";
-import { DeleteSubjectDialog, EditSubjectDialog } from "@/app/ui/SubjectForms";
+import { SubjectActions } from "@/app/ui/SubjectForms";
+import { chapterNumber } from "@/lib/tutor/subject-stats";
 import { UploadPdfDialog } from "@/app/ui/UploadPdfDialog";
 import { NewSessionDialog } from "@/app/ui/SessionDialogs";
 import { DocumentList } from "@/app/ui/DocumentList";
@@ -50,13 +51,23 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
   return (
     <AppShell>
       <div className="breadcrumb"><Link href="/subjects">Mes matières</Link><span>/</span><span>{subject.name}</span></div>
-      <div className="detail-heading">
-        <div><p className="eyebrow">MATIÈRE</p><h1>{subject.name}</h1><p className="page-intro">{subject.description || "Ajoutez des chapitres pour structurer cette matière."}</p></div>
-        <span className="detail-symbol" aria-hidden="true">✳</span>
+      <div className="detail-heading subject-heading">
+        <div className="subject-heading-main">
+          <p className="eyebrow">MATIÈRE</p>
+          <div className="subject-title-row">
+            <h1>{subject.name}</h1>
+            <SubjectActions subject={{ id: subject.id, name: subject.name, description: subject.description }} counts={subjectCounts} redirectAfterDelete="/subjects" />
+          </div>
+          <p className="page-intro">{subject.description || "Ajoutez des chapitres pour structurer cette matière."}</p>
+        </div>
+        <div className="subject-heading-actions" aria-label="Actions rapides">
+          <UploadPdfDialog subjectId={subject.id} userId={userId} />
+          <NewSessionDialog subjects={[{ id: subject.id, name: subject.name }]} initialSubjectId={subject.id} triggerClassName="button button-primary button-small" />
+        </div>
       </div>
 
       <section className="documents-panel">
-        <div className="section-heading"><div><p className="eyebrow">VOS SUPPORTS</p><h2>Documents PDF <span className="count-pill">{documentsError ? "—" : documents?.length ?? 0}</span></h2></div><div className="section-actions"><UploadPdfDialog subjectId={subject.id} userId={userId} /></div></div>
+        <div className="section-heading"><div><p className="eyebrow">VOS SUPPORTS</p><h2>Documents PDF <span className="count-pill">{documentsError ? "—" : documents?.length ?? 0}</span></h2></div></div>
         <div className="document-list-wrap">
           {documentsError
             ? <div className="notice notice-error" role="alert">Les documents n’ont pas pu être chargés.</div>
@@ -65,7 +76,7 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
       </section>
 
       <section className="subject-sessions-panel">
-        <div className="section-heading"><div><p className="eyebrow">APPRENTISSAGE GUIDÉ</p><h2>Séances</h2></div><div className="section-actions"><Link className="button button-secondary button-small" href={`/subjects/${subject.id}/memory`}>Ma mémoire</Link><NewSessionDialog subjects={[{ id: subject.id, name: subject.name }]} initialSubjectId={subject.id} triggerClassName="button button-primary button-small" /></div></div>
+        <div className="section-heading"><div><p className="eyebrow">APPRENTISSAGE GUIDÉ</p><h2>Séances</h2></div><div className="section-actions"><Link className="button button-secondary button-small" href={`/subjects/${subject.id}/memory`}>Ma mémoire</Link></div></div>
         {sessionsError ? <div className="notice notice-error" role="alert">Les séances n’ont pas pu être chargées.</div>
           : sessions?.length ? <div className="subject-session-list">{sessions.map((session) => (
             <Link className="subject-session-row" href={`/sessions/${session.id}`} key={session.id}>
@@ -86,14 +97,14 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
         concepts={(concepts ?? []).filter((concept) => (concept.chapter_id && (chapters ?? []).some((chapter) => chapter.id === concept.chapter_id)) || (conceptLinks ?? []).some((link) => link.concept_id === concept.id && (documents ?? []).some((document) => document.id === link.document_id))).map((concept) => ({ ...concept, documentIds: (conceptLinks ?? []).filter((link) => link.concept_id === concept.id && (documents ?? []).some((document) => document.id === link.document_id)).map((link) => link.document_id) }))}
       />}
 
-      <div className="detail-grid">
+      <div className="subject-chapters">
         <section className="detail-section">
           <div className="section-heading"><div><p className="eyebrow">VOTRE PLAN</p><h2>Chapitres <span className="count-pill">{chaptersError ? "—" : chapters?.length ?? 0}</span></h2></div><div className="section-actions"><AddChapterDialog subjectId={subject.id} nextOrder={nextChapterOrder} triggerClassName="button button-primary button-small" /></div></div>
           {chaptersError ? <div className="notice notice-error" role="alert">Les chapitres n’ont pas pu être chargés.</div> : chapters?.length ? (
             <div className="chapter-list">
-              {chapters.map((chapter) => (
+              {chapters.map((chapter, position) => (
                 <article className="chapter-card" key={chapter.id}>
-                  <div className="chapter-card-heading"><span className="chapter-order">{String(chapter.order_index).padStart(2, "0")}</span><h3>{chapter.title}</h3></div>
+                  <div className="chapter-card-heading"><span className="chapter-order" aria-label={`Chapitre ${position + 1}`}>{chapterNumber(position)}</span><h3>{chapter.title}</h3></div>
                   <div className="item-actions">
                     <EditChapterDialog subjectId={subject.id} chapter={chapter} />
                     <DeleteChapterDialog subjectId={subject.id} chapter={chapter} counts={chapterCounts(chapter.id)} />
@@ -106,10 +117,6 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
           ) : null}
         </section>
 
-        <aside className="detail-aside">
-          <div className="form-card"><p className="eyebrow">PARAMÈTRES</p><h2>Informations de la matière</h2><p className="form-card-copy">Nom et description, modifiables après un récapitulatif des changements.</p><EditSubjectDialog subject={subject} /></div>
-          <div className="danger-card"><p className="eyebrow">GESTION</p><h2>Supprimer cette matière</h2><p>Chapitres, documents, séances et évaluations liés seront supprimés. Le nom de la matière vous sera demandé.</p><DeleteSubjectDialog subject={{ id: subject.id, name: subject.name }} counts={subjectCounts} /></div>
-        </aside>
       </div>
     </AppShell>
   );

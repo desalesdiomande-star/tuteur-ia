@@ -1,11 +1,14 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useImperativeHandle, useReducer, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import type { MutationState } from "@/app/actions/subjects";
 import { ConfirmDialog, Modal } from "@/app/ui/Modal";
 import { useToast } from "@/app/ui/Toast";
 import { diffSnapshots, displayValue, flowReducer, initialFlow, type FieldChange, type FieldErrors, type FieldSnapshot } from "@/app/ui/entity-form-flow";
+
+/** Ouverture d'une fenêtre depuis l'extérieur (menu « ⋯ »). */
+export type DialogControl = { open: () => void };
 
 export type FormAction = (state: MutationState, formData: FormData) => Promise<MutationState>;
 
@@ -57,7 +60,7 @@ function readSnapshot(form: HTMLFormElement): FieldSnapshot {
  * - Succès : fenêtres fermées, toast, liste actualisée sans recharger la page. Échec : saisie conservée,
  *   erreurs sous les champs, toast d'erreur. Bouton en chargement pendant l'envoi (pas de double envoi).
  */
-export function EntityFormDialog({ mode, triggerLabel, triggerClassName = "button button-secondary", triggerIcon, triggerAriaLabel, title, description, action, hidden, children, successMessage, size }: {
+export function EntityFormDialog({ mode, triggerLabel, triggerClassName = "button button-secondary", triggerIcon, triggerAriaLabel, title, description, action, hidden, children, successMessage, size, controlRef, showTrigger = true }: {
   mode: "create" | "edit";
   triggerLabel: string;
   triggerClassName?: string;
@@ -72,6 +75,10 @@ export function EntityFormDialog({ mode, triggerLabel, triggerClassName = "butto
   children: ReactNode;
   successMessage?: string;
   size?: "small" | "medium" | "large";
+  /** Pilotage externe : `controlRef.current.open()`. */
+  controlRef?: Ref<DialogControl>;
+  /** false : pas de bouton (ouverture par un menu). */
+  showTrigger?: boolean;
 }) {
   const router = useRouter();
   const notify = useToast();
@@ -81,6 +88,8 @@ export function EntityFormDialog({ mode, triggerLabel, triggerClassName = "butto
   const initial = useRef<FieldSnapshot>({});
   const form = useRef<HTMLFormElement | null>(null);
   const pending = useRef<FormData | null>(null);
+  const openDialog = () => { setChanges([]); dispatch({ type: "open" }); };
+  useImperativeHandle(controlRef, () => ({ open: openDialog }));
   const saving = flow.phase === "saving";
   // Action et messages lus dans une ref : un nouveau rendu pendant l'envoi ne relance jamais l'enregistrement.
   const latest = useRef({ action, successMessage, notify, router });
@@ -141,8 +150,8 @@ export function EntityFormDialog({ mode, triggerLabel, triggerClassName = "butto
   const submitLabel = saving ? "Enregistrement…" : mode === "edit" ? "Enregistrer les modifications" : "Enregistrer";
 
   return <>
-    <button type="button" className={triggerClassName} aria-label={triggerAriaLabel} aria-haspopup="dialog"
-      onClick={() => { setChanges([]); dispatch({ type: "open" }); }}>{triggerIcon}{triggerLabel}</button>
+    {showTrigger ? <button type="button" className={triggerClassName} aria-label={triggerAriaLabel} aria-haspopup="dialog"
+      onClick={openDialog}>{triggerIcon}{triggerLabel}</button> : null}
     <Modal open={flow.phase !== "closed"} title={title} description={description} onClose={() => { if (!saving) requestClose(); }} size={size}
       footer={<div className="modal-actions">
         <button type="button" className="button button-secondary" onClick={requestClose} disabled={saving}>Annuler</button>

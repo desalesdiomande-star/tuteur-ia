@@ -22,3 +22,7 @@ export function SparkIcon() {
 export function UploadIcon() {
   return <svg className="button-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" /></svg>;
 }
+
+export function MoreIcon() {
+  return <svg className="button-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor" /><circle cx="12" cy="12" r="1.8" fill="currentColor" /><circle cx="19" cy="12" r="1.8" fill="currentColor" /></svg>;
+}

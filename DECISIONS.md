@@ -295,3 +295,13 @@ Cas observé (examen, 7 concepts dans la matière, 5 questions sur le concept pr
 | U6 | Validation Zod serveur inchangée ; les actions renvoient en plus `fieldErrors` (`lib/forms/field-errors.ts`) et la route des concepts un `field`, affiché sous le champ concerné. | Messages au bon endroit. |
 | U7 | Listes actualisées par `router.refresh()` (rendu serveur à jour, sans rechargement complet). `ConceptManager` lit désormais ses concepts depuis les props au lieu d'un état local. | Une seule source de vérité. |
 | U8 | Import PDF dans une fenêtre (« Importer un PDF ») : la liste des documents prend toute la largeur. La page `/sessions/new` reste accessible (aucun lien interne n'y mène plus). | Aucun formulaire permanent. |
+
+## Gestion des matières
+
+| # | Décision | Raison |
+|---|----------|--------|
+| G1 | « Mes matières » : cartes en grille 3 / 2 / 1 colonnes. Statistiques calculées côté serveur par `computeSubjectStats` (pur, testé) : documents prêts, chapitres, concepts (de ses chapitres ou liés à ses documents, comme la page matière), maîtrise moyenne des concepts déjà évalués (affichée sur 20), dernière séance. | Vue d'ensemble sans requête par matière. |
+| G2 | Toute la carte ouvre la matière : le lien du titre couvre la carte (`::after`), le menu « ⋯ » est au-dessus. Pas de bouton dans un lien (HTML valide, lecteurs d'écran). | Accessibilité. |
+| G3 | `ActionMenu` (motif « menu button ») : Entrée / Espace / flèches, Début / Fin, Échap, Tab, clic extérieur. Choisir une action rend d'abord le focus au « ⋯ », puis ouvre la fenêtre : le focus revient au « ⋯ » à la fermeture. Les fenêtres existantes s'ouvrent par `controlRef` (`showTrigger={false}`), sans être dupliquées. | Mêmes modales, confirmations et toasts que pour chapitres et concepts. |
+| G4 | Page matière : les cartes « Paramètres » et « Gestion » sont remplacées par le menu « ⋯ » à côté du titre ; « Importer un PDF » et « Nouvelle séance » vont dans l'en-tête (retirés des en-têtes de section pour éviter les doublons) ; les chapitres passent en pleine largeur. | Largeur rendue au contenu. |
+| G5 | Numéro de chapitre = position dans l'ordre + 1, sur deux chiffres (`chapterNumber`) ; le champ « Ordre » sert toujours au tri. | Plus de « 00 ». |

@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useImperativeHandle, useState, type ReactNode, type Ref } from "react";
+import type { DialogControl } from "@/app/ui/EntityFormDialog";
 import { useRouter } from "next/navigation";
 import type { MutationState } from "@/app/actions/subjects";
 import { ConfirmDialog } from "@/app/ui/Modal";
@@ -17,7 +18,7 @@ export function typedConfirmationMatches(typed: string, expected: string) {
  * « Supprimer » (désactivé tant que le nom n'est pas retapé si `requireText` est fourni).
  * Succès : toast, liste actualisée (ou redirection). Échec : fenêtre ouverte, erreur précise.
  */
-export function DeleteDialog({ title, consequences, action, triggerLabel = "Supprimer", triggerAriaLabel, triggerClassName = "button button-danger-outline button-small", confirmLabel = "Supprimer définitivement", busyLabel = "Suppression…", requireText, successMessage, redirectTo, icon = <TrashIcon /> }: {
+export function DeleteDialog({ title, consequences, action, triggerLabel = "Supprimer", triggerAriaLabel, triggerClassName = "button button-danger-outline button-small", confirmLabel = "Supprimer définitivement", busyLabel = "Suppression…", requireText, successMessage, redirectTo, icon = <TrashIcon />, controlRef, showTrigger = true }: {
   title: string;
   consequences: ReactNode[];
   action: () => Promise<MutationState>;
@@ -31,6 +32,8 @@ export function DeleteDialog({ title, consequences, action, triggerLabel = "Supp
   successMessage: string;
   redirectTo?: string;
   icon?: ReactNode;
+  controlRef?: Ref<DialogControl>;
+  showTrigger?: boolean;
 }) {
   const router = useRouter();
   const notify = useToast();
@@ -39,6 +42,8 @@ export function DeleteDialog({ title, consequences, action, triggerLabel = "Supp
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const openDialog = () => { setTyped(""); setError(""); setOpen(true); };
+  useImperativeHandle(controlRef, () => ({ open: openDialog }));
   const allowed = requireText === undefined || typedConfirmationMatches(typed, requireText);
 
   async function confirm() {
@@ -58,7 +63,7 @@ export function DeleteDialog({ title, consequences, action, triggerLabel = "Supp
   }
 
   return <>
-    <button type="button" className={triggerClassName} aria-label={triggerAriaLabel} aria-haspopup="dialog" onClick={() => { setTyped(""); setError(""); setOpen(true); }}>{icon}{triggerLabel}</button>
+    {showTrigger ? <button type="button" className={triggerClassName} aria-label={triggerAriaLabel} aria-haspopup="dialog" onClick={openDialog}>{icon}{triggerLabel}</button> : null}
     <ConfirmDialog
       open={open}
       title={title}

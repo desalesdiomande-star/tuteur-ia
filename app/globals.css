@@ -801,3 +801,55 @@ body { background: var(--paper); color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   .modal[open], .toast, .spinner { animation: none; }
 }
+
+/* ===== Matières : cartes, menu « ⋯ », en-tête de matière ===== */
+.page-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.subject-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.subject-tile { position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; gap: 10px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: #fffefa; transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+.subject-tile:hover { transform: translateY(-2px); border-color: #d9c45d; box-shadow: 0 8px 22px #2521140b; }
+.subject-tile:focus-within { border-color: #d9c45d; }
+.subject-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.subject-tile h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.3px; overflow-wrap: anywhere; }
+/* Toute la carte ouvre la matière : le lien couvre la carte, le menu « ⋯ » reste au-dessus. */
+.subject-tile-link { color: var(--ink); }
+.subject-tile-link::after { content: ""; position: absolute; inset: 0; z-index: 0; border-radius: 14px; }
+.subject-tile-link:focus-visible { outline: none; }
+.subject-tile-link:focus-visible::after { outline: 3px solid #f3c600; outline-offset: 2px; }
+.subject-tile-menu { position: relative; z-index: 2; }
+.subject-tile-description { display: -webkit-box; margin: 0; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.subject-tile-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.subject-tile-stats li { padding: 4px 9px; border-radius: 99px; background: #f1efe6; color: #55544d; font-size: 11px; }
+.subject-tile-stats strong { color: var(--ink); }
+.subject-tile-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.subject-tile-mastery strong { padding: 1px 6px; border-radius: 5px; background: #fff1b8; color: #4d3e00; }
+.subjects-empty { min-height: 280px; }
+.subjects-empty p { max-width: 340px; }
+
+.action-menu { position: relative; display: inline-flex; }
+.action-menu-button { display: inline-grid; width: 36px; height: 36px; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #fffefa; color: var(--ink); cursor: pointer; }
+.action-menu-button:hover, .action-menu-button[aria-expanded="true"] { border-color: #d9c45d; background: #fff8d6; }
+.action-menu-button:focus-visible, .action-menu-item:focus-visible { outline: 3px solid #f3c600; outline-offset: 2px; }
+.action-menu-list { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: grid; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fffefa; box-shadow: 0 14px 34px rgba(25, 26, 23, .16); }
+.action-menu-item { display: flex; align-items: center; gap: 9px; padding: 10px 11px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; font-size: 13px; text-align: left; }
+.action-menu-item:hover, .action-menu-item:focus { background: #f4f1e6; }
+.action-menu-item.is-danger { color: #a8412f; }
+.action-menu-item.is-danger:hover, .action-menu-item.is-danger:focus { background: #fdf3f0; }
+
+.subject-heading { align-items: flex-end; }
+.subject-heading-main { min-width: 0; }
+.subject-title-row { display: flex; align-items: center; gap: 12px; }
+.subject-title-row h1 { min-width: 0; overflow-wrap: anywhere; }
+.subject-heading-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
+.subject-chapters { margin: 0 0 28px; }
+.subject-chapters .chapter-list { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+
+@media (max-width: 1100px) {
+  .subject-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .subject-grid { grid-template-columns: minmax(0, 1fr); }
+  .subject-heading { flex-direction: column; align-items: stretch; }
+  .subject-heading-actions .button { flex: 1 1 auto; }
+  .page-heading-actions { width: 100%; justify-content: space-between; }
+  .action-menu-button { width: 40px; height: 40px; }
+}

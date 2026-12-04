@@ -176,3 +176,21 @@ Cocher chaque ligne ; noter tout écart avec l'heure, la page et le message affi
 | 10.16 | « Proposer des concepts » | Fenêtre avec chargement, puis propositions cochées, cases alignées ; chapitre et documents choisis pour chaque proposition cochée ; « Ajouter la sélection (N) » ; toast « N concepts ajoutés. », liste à jour |
 | 10.17 | Liste des concepts et cartes de chapitre | « Modifier » et « Supprimer » sont deux boutons distincts, alignés, espacés |
 | 10.18 | « Importer un PDF » | Fenêtre d'import ; elle ne se ferme pas pendant l'envoi ; toast à la fin ; liste des documents actualisée |
+
+## 11. Gestion des matières
+
+À faire à 1440 px, 768 px et 375 px (mode appareil du navigateur), puis au clavier seul (Tab, Maj+Tab, Entrée, Échap, flèches).
+
+| # | Action | Résultat attendu |
+|---|--------|------------------|
+| 11.1 | « Mes matières » sans aucune matière | « Aucune matière pour l'instant » et bouton « Créer ma première matière » ; aucun formulaire affiché |
+| 11.2 | « + Nouvelle matière » (en haut à droite, bouton noir), valider le nom vide puis un nom | Modale de création ; message sous le champ Nom si invalide ; succès : toast « Matière créée. », nouvelle carte sans rechargement |
+| 11.3 | Lire une carte | Nom, description courte (2 lignes), documents prêts, chapitres, concepts ; « Maîtrise moyenne x/20 » seulement si des concepts ont été évalués, sinon « Pas encore évaluée » ; date de la dernière séance ou « Aucune séance » |
+| 11.4 | Cliquer n'importe où sur la carte (hors « ⋯ ») | La matière s'ouvre |
+| 11.5 | Grille | 3 colonnes à 1440 px, 2 à 768 px, 1 à 375 px |
+| 11.6 | Clavier : Tab jusqu'au « ⋯ », Entrée | Menu ouvert, focus sur « Modifier la matière » ; flèches haut/bas pour naviguer ; Échap ferme et rend le focus au « ⋯ » |
+| 11.7 | « Modifier la matière » depuis le menu | Modale préremplie ; bouton désactivé sans changement ; récapitulatif ancien → nouveau ; « Confirmer » : toast, carte à jour ; à la fermeture, le focus revient au « ⋯ » |
+| 11.8 | « Supprimer la matière » depuis le menu | Conséquences chiffrées ; bouton désactivé tant que le nom exact n'est pas retapé ; après suppression : toast, carte retirée sans rechargement |
+| 11.9 | Page d'une matière | Plus de cartes « Paramètres » / « Gestion » ; menu « ⋯ » à côté du titre (mêmes fenêtres ; après suppression, retour à « Mes matières ») ; actions rapides « Importer un PDF » et « Nouvelle séance » (matière déjà choisie) dans l'en-tête |
+| 11.10 | Chapitres | Section en pleine largeur ; numérotation 01, 02, 03… dans l'ordre des chapitres (jamais 00) |
+| 11.11 | 375 px | En-tête de matière empilé, actions rapides pleine largeur, menu « ⋯ » utilisable, fenêtres en panneau du bas |
