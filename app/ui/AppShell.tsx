@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SecureContextBanner } from "@/app/ui/SecureContextBanner";
 import { signOut } from "@/app/actions/auth";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -48,7 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <form action={signOut}><button type="submit" aria-label="Se déconnecter">Sortir</button></form>
           </nav>
         </header>
-        <main className="main-content">{children}</main>
+        <main className="main-content"><SecureContextBanner />{children}</main>
         <footer className="app-footer"><span>Votre apprentissage, à votre rythme.</span><span>Challenge MTN · édition étudiante</span></footer>
       </div>
     </div>

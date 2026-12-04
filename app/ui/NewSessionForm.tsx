@@ -3,30 +3,31 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
+import { MODE_RULES, TUTOR_MODES, type TutorMode } from "@/lib/tutor/modes";
 
 const formSchema = z.object({
   subjectId: z.uuid("Choisis une matière."),
-  mode: z.enum(["comprendre", "réviser", "quiz", "examen", "ciblé"]),
+  mode: z.enum(TUTOR_MODES),
 });
 
-const modes = [
-  ["comprendre", "Comprendre", "Reprendre une notion étape par étape."],
-  ["réviser", "Réviser", "Revoir les idées essentielles de tes cours."],
-  ["quiz", "Quiz", "T’entraîner avec des questions courtes."],
-  ["examen", "Examen", "Simuler des questions d’évaluation."],
-  ["ciblé", "Ciblé", "Travailler un point précis."],
-] as const;
+const modes = TUTOR_MODES.map((mode) => [mode, MODE_RULES[mode].label, MODE_RULES[mode].description] as const);
 
 export function NewSessionForm({
   subjects,
   initialSubjectId = "",
+  onCancel,
 }: {
   subjects: { id: string; name: string }[];
   initialSubjectId?: string;
+  /** Dans une fenêtre modale : bouton « Annuler ». */
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const [subjectId, setSubjectId] = useState(initialSubjectId);
-  const [mode, setMode] = useState<(typeof modes)[number][0]>("comprendre");
+  const [mode, setMode] = useState<TutorMode>("comprendre");
+  const [questionCount, setQuestionCount] = useState(10);
+  const [durationMinutes, setDurationMinutes] = useState(30);
+  const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -44,12 +45,12 @@ export function NewSessionForm({
       const response = await fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed.data),
+        body: JSON.stringify({ ...parsed.data, ...(title.trim() ? { title: title.trim() } : {}), ...(mode === "examen" ? { questionCount, durationMinutes } : {}) }),
         signal: AbortSignal.timeout(135_000),
       });
-      const result = await response.json().catch(() => null) as { id?: string; error?: string } | null;
+      const result = await response.json().catch(() => null) as { id?: string; error?: string; message?: string } | null;
       if (!response.ok || !result?.id) {
-        setError(result?.error ?? "La séance n’a pas pu être créée. Réessaie.");
+        setError(result?.message ?? result?.error ?? "La séance n’a pas pu être créée. Réessaie.");
         return;
       }
       router.push(`/sessions/${result.id}`);
@@ -70,6 +71,11 @@ export function NewSessionForm({
         </select>
       </label>
 
+      <label className="field">
+        <span>Titre <small>Facultatif</small></span>
+        <input value={title} maxLength={120} onChange={(event) => setTitle(event.currentTarget.value)} placeholder="Ex. Révision du chapitre 2" />
+      </label>
+
       <fieldset className="session-mode-fieldset">
         <legend>Mode de séance</legend>
         <div className="session-mode-grid">
@@ -82,10 +88,18 @@ export function NewSessionForm({
         </div>
       </fieldset>
 
+      {mode === "examen" ? <div className="form-grid">
+        <label className="field"><span>Nombre de questions <small>20 maximum : barème total de 20 points</small></span><input type="number" min={1} max={20} value={questionCount} onChange={(event) => setQuestionCount(Number(event.currentTarget.value))} /></label>
+        <label className="field"><span>Durée (minutes)</span><input type="number" min={1} max={240} value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.currentTarget.value))} /></label>
+      </div> : null}
+
       {error ? <p className="form-message form-error" role="alert">{error}</p> : null}
-      <button className="button button-primary" type="submit" disabled={busy || !subjects.length || !subjectId}>
-        {busy ? "Création de la séance…" : "Commencer la séance"} <span aria-hidden="true">→</span>
-      </button>
+      <div className={onCancel ? "modal-actions" : undefined}>
+        {onCancel ? <button className="button button-secondary" type="button" onClick={onCancel} disabled={busy}>Annuler</button> : null}
+        <button className="button button-primary" type="submit" disabled={busy || !subjects.length || !subjectId}>
+          {busy ? "Création de la séance…" : "Commencer la séance"} <span aria-hidden="true">→</span>
+        </button>
+      </div>
     </form>
   );
 }

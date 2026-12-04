@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
@@ -33,13 +33,30 @@ function withTimeout<T>(promise: PromiseLike<T>, timeoutMs: number, action: stri
   ]).finally(() => clearTimeout(timer!));
 }
 
-export function PdfUploader({ subjectId, userId }: Props) {
+export function PdfUploader({ subjectId, userId, onBusyChange, onFinished }: Props & {
+  /** Envoi en cours (la fenêtre qui contient le formulaire ne doit pas se fermer). */
+  onBusyChange?: (busy: boolean) => void;
+  /** Fin de l'envoi : message de succès ou d'erreur (toast). */
+  onFinished?: (kind: "success" | "error", message: string) => void;
+}) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [isUploading, setIsUploading] = useState(false);
+  const wasUploading = useRef(false);
+  const report = useRef({ onBusyChange, onFinished, message, error });
+  useEffect(() => { report.current = { onBusyChange, onFinished, message, error }; });
+  useEffect(() => {
+    const { onBusyChange: busyChanged, onFinished: finished, message: lastMessage, error: lastError } = report.current;
+    busyChanged?.(isUploading);
+    if (wasUploading.current && !isUploading) {
+      if (lastError) finished?.("error", lastError);
+      else if (lastMessage) finished?.("success", lastMessage);
+    }
+    wasUploading.current = isUploading;
+  }, [isUploading]);
 
   function validateFile(selected: File | null) {
     setFile(selected);

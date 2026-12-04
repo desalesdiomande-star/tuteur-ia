@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stepForStatus } from "@/lib/server/api-error";
 import {
   AnythingLLMThreadError,
+  anythingLLMErrorResponseInfo,
   chatThread,
   userFacingThreadError,
 } from "@/lib/anythingllm/threads";
@@ -9,6 +11,8 @@ import { createClient } from "@/lib/supabase/server";
 import { consumeSessionMessageAttempt } from "@/lib/server/rate-limit";
 import type { SessionContextMessage, SessionThreadRecord } from "@/lib/server/session-threads";
 import { createThreadIfMissing as ensureThread } from "@/lib/server/session-threads";
+import { instructionForMode, rulesFor } from "@/lib/tutor/modes";
+import { memoryContextForSubject } from "@/lib/server/pedagogical-memory";
 
 export const maxDuration = 180;
 
@@ -19,7 +23,7 @@ const bodySchema = z.object({
 });
 
 function errorJson(error: string, status: number, code?: string) {
-  return NextResponse.json({ error, ...(code ? { code } : {}) }, {
+  return NextResponse.json({ step: code ?? stepForStatus(status), message: error, error, ...(code ? { code } : {}) }, {
     status,
     headers: { "Cache-Control": "no-store" },
   });
@@ -27,13 +31,8 @@ function errorJson(error: string, status: number, code?: string) {
 
 function apiError(error: unknown) {
   if (error instanceof AnythingLLMThreadError) {
-    const code = error.status === 429 ? "groq_quota"
-      : error.status === 502 || error.status === 503 || error.status === 504 ? "anything_unavailable"
-        : error.kind === "network" ? "anything_timeout"
-          : "anything_error";
-    const status = error.status === 429 ? 429
-      : error.status !== null && error.status >= 500 ? 502
-        : error.kind === "network" ? 504 : 502;
+    // Délai dépassé, instance injoignable, indisponible (5xx) ou limite du LLM : codes distincts.
+    const { step: code, status } = anythingLLMErrorResponseInfo(error);
     return { message: userFacingThreadError(error), status, code };
   }
   const message = error instanceof Error ? error.message : "La séance a rencontré une erreur. Ton message reste enregistré.";
@@ -60,9 +59,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const limit = consumeSessionMessageAttempt(userId.data);
   if (!limit.allowed) {
+    const message = `Trop de messages en peu de temps. Réessaie dans ${limit.retryAfterSeconds} secondes.`;
     return NextResponse.json({
-      error: `Trop de messages en peu de temps. Réessaie dans ${limit.retryAfterSeconds} secondes.`,
-      code: "app_rate_limit",
+      step: "rate-limit", message, error: message, code: "app_rate_limit",
+      retryAfterSeconds: limit.retryAfterSeconds, limitType: "local",
     }, {
       status: 429,
       headers: { "Retry-After": String(limit.retryAfterSeconds), "Cache-Control": "no-store" },
@@ -70,7 +70,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const { data: rawSession, error: sessionError } = await supabase.from("review_sessions")
-    .select("id,user_id,subject_id,status,anythingllm_thread_id")
+    .select("id,user_id,subject_id,status,mode,anythingllm_thread_id")
     .eq("id", sessionId.data)
     .eq("user_id", userId.data)
     .maybeSingle();
@@ -177,9 +177,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     if (!threadSlug) throw new Error("Le fil de la séance n’a pas pu être préparé.");
     const existingThreadSlug = threadSlug;
+    // Réviser et ciblé : faits observés lors des évaluations précédentes (mémoire pédagogique).
+    const memory = rulesFor(session.mode ?? "comprendre").usesMemory && session.subject_id
+      ? await memoryContextForSubject(supabase, userId.data, session.subject_id).catch(() => "")
+      : "";
+    const tutorPrompt = [instructionForMode(session.mode ?? "comprendre"), memory, `Message de l'étudiant : ${userMessage.content}`].filter(Boolean).join("\n\n");
     let completion: Awaited<ReturnType<typeof chatThread>>;
     try {
-      completion = await chatThread(workspaceSlug, existingThreadSlug, userMessage.content);
+      completion = await chatThread(workspaceSlug, existingThreadSlug, tutorPrompt);
     } catch (error) {
       if (!(error instanceof AnythingLLMThreadError) || error.status !== 404) throw error;
       await supabase.from("review_sessions").update({ anythingllm_thread_id: null })
@@ -193,7 +198,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
       const rebuiltThreadSlug = rebuilt.threadSlug;
       threadSlug = rebuiltThreadSlug;
-      completion = await chatThread(workspaceSlug, rebuiltThreadSlug, userMessage.content);
+      completion = await chatThread(workspaceSlug, rebuiltThreadSlug, tutorPrompt);
     }
 
     const { data: assistantMessage, error: assistantError } = await supabase.from("messages").insert({

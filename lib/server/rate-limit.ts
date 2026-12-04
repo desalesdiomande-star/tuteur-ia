@@ -7,6 +7,9 @@ const MAX_ATTEMPTS = 3;
 const MAX_SESSION_MESSAGES_PER_MINUTE = 10;
 const MAX_TRANSCRIPTIONS_PER_MINUTE = 5;
 const MAX_TTS_REQUESTS_PER_MINUTE = 5;
+const MAX_ASSESSMENTS_PER_MINUTE = 8;
+const MAX_EXAM_QUESTIONS_PER_MINUTE = 50;
+const MAX_EXAM_ANSWERS_PER_MINUTE = 240;
 
 export function consumePdfIngestAttempt(userId: string) {
   return consumeAttempt(`pdf:${userId}`, MAX_ATTEMPTS);
@@ -22,6 +25,38 @@ export function consumeTranscriptionAttempt(userId: string) {
 
 export function consumeTtsAttempt(userId: string) {
   return consumeAttempt(`tts:${userId}`, MAX_TTS_REQUESTS_PER_MINUTE);
+}
+
+export function consumeAssessmentAttempt(userId: string) {
+  return consumeAttempt(`assessment:${userId}`, MAX_ASSESSMENTS_PER_MINUTE);
+}
+
+export function consumeExamQuestionAttempt(userId: string) {
+  return consumeAttempt(`exam-question:${userId}`, MAX_EXAM_QUESTIONS_PER_MINUTE);
+}
+
+export function consumeExamAnswerAttempt(userId: string) {
+  return consumeAttempt(`exam-answer:${userId}`, MAX_EXAM_ANSWERS_PER_MINUTE);
+}
+
+/**
+ * Limites par minute des autres routes (par utilisateur). Mémoire du processus :
+ * suffisant pour un seul utilisateur, non partagé entre instances serverless.
+ */
+export const ROUTE_LIMITS_PER_MINUTE = {
+  "session-create": 10,
+  "session-end": 20,
+  "session-resume": 20,
+  "exam-start": 10,
+  "exam-finalize": 6,
+  "concept-save": 30,
+  "signed-url": 30,
+  "voice-consent": 20,
+  "memory-delete": 20,
+} as const;
+
+export function consumeRouteAttempt(route: keyof typeof ROUTE_LIMITS_PER_MINUTE, userId: string) {
+  return consumeAttempt(`${route}:${userId}`, ROUTE_LIMITS_PER_MINUTE[route]);
 }
 
 function consumeAttempt(key: string, maxAttempts: number) {

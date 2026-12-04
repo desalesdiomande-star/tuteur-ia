@@ -1,13 +1,14 @@
 import "server-only";
 
 import { z } from "zod";
+import { RETRIEVAL_TOP_N, RetrievalResponseError, retrievePassagesWith } from "@/lib/anythingllm/retrieval-core";
 
 const configSchema = z.object({
   baseUrl: z.url(),
   apiKey: z.string().trim().min(1),
 });
 
-export type ThreadStep = "création du fil" | "lecture du fil" | "envoi du message" | "réinjection du contexte";
+export type ThreadStep = "création du fil" | "lecture du fil" | "envoi du message" | "réinjection du contexte" | "recherche des passages";
 
 export class AnythingLLMThreadError extends Error {
   constructor(
@@ -305,20 +306,93 @@ export async function getThreadChats(workspaceSlug: string, threadSlug: string) 
   return parsed.data;
 }
 
+/** Ancien mode de recherche (chat « query ») : appelle le LLM de l'espace. Utilisé seulement en repli. */
+async function chatQueryWorkspace(workspaceSlug: string, message: string) {
+  const step: ThreadStep = "recherche des passages";
+  const raw = await request(
+    "/workspace/" + pathPart(workspaceSlug) + "/chat",
+    "POST",
+    { message, mode: "query", sessionId: "tuteur-retrieval-" + crypto.randomUUID() },
+    45_000,
+    step,
+  );
+  const parsed = threadChatSchema.safeParse(raw);
+  if (!parsed.success) throw new AnythingLLMThreadError(step, 200, "response", "Réponse inattendue : le résultat de recherche est invalide.");
+  const unexpected = findUnexpectedSourceField(raw);
+  if (unexpected) throw new AnythingLLMThreadError(step, 200, "response", "Champ de source non reconnu : " + unexpected);
+  return parsed.data;
+}
+
+/**
+ * Passages les plus proches de `query` dans l'espace, via la recherche vectorielle (aucun appel au LLM).
+ * Repli sur le chat en mode « query » si la route vector-search est absente (404) de l'instance.
+ * Réessais courts sur 500/502/503/504 ; les sources renvoyées sont celles réellement retrouvées.
+ */
+export async function retrievePassages(workspaceSlug: string, query: string, topN = RETRIEVAL_TOP_N) {
+  const step: ThreadStep = "recherche des passages";
+  try {
+    return await retrievePassagesWith({
+      vectorSearch: () => request("/workspace/" + pathPart(workspaceSlug) + "/vector-search", "POST", { query, topN }, 20_000, step),
+      chatQuery: () => chatQueryWorkspace(workspaceSlug, query),
+      statusOf: (error) => error instanceof AnythingLLMThreadError && error.kind === "http" ? error.status : null,
+      sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      log: (event, data) => console.error("[anythingllm-retrieval] " + event, data),
+    });
+  } catch (error) {
+    if (error instanceof RetrievalResponseError) throw new AnythingLLMThreadError(step, 200, "response", error.message);
+    throw error;
+  }
+}
+
+export type AnythingLLMErrorCategory = "timeout" | "unreachable" | "unavailable" | "rate-limit" | "config" | "response" | "other";
+
+/**
+ * Classe une erreur AnythingLLM pour des messages distincts :
+ * délai dépassé, instance injoignable, instance indisponible (500/502/503/504), limite du LLM (429).
+ */
+export function classifyAnythingLLMError(error: unknown): AnythingLLMErrorCategory {
+  if (!(error instanceof AnythingLLMThreadError)) return "other";
+  if (error.kind === "network") return error.message.includes("délai") ? "timeout" : "unreachable";
+  if (error.kind === "config") return "config";
+  if (error.kind === "response") return "response";
+  if (error.status === 429) return "rate-limit";
+  if (error.status !== null && error.status >= 500) return "unavailable";
+  return "other";
+}
+
+/** Étape JSON et statut HTTP à renvoyer pour une erreur AnythingLLM. */
+export function anythingLLMErrorResponseInfo(error: unknown): { step: string; status: number } {
+  switch (classifyAnythingLLMError(error)) {
+    case "timeout": return { step: "anythingllm-timeout", status: 504 };
+    case "unreachable": return { step: "anythingllm-unreachable", status: 503 };
+    case "unavailable": return { step: "anythingllm-unavailable", status: 503 };
+    case "rate-limit": return { step: "anythingllm-rate-limit", status: 429 };
+    case "config": return { step: "config", status: 503 };
+    default: return { step: "anythingllm-error", status: 502 };
+  }
+}
+
 export function userFacingThreadError(error: unknown) {
   if (!(error instanceof AnythingLLMThreadError)) {
     return "La séance n’a pas pu être traitée. Réessaie ; ton message est conservé.";
   }
-  if (error.status === 429) return "Quota Groq atteint (HTTP 429). Ton message est enregistré ; attends un peu puis clique sur Réessayer.";
-  if (error.kind === "network") {
-    return error.message.includes("délai")
-      ? "Le tuteur a dépassé le délai de réponse. Ton message est conservé ; clique sur Réessayer."
-      : "L’instance du tuteur est injoignable. Ton message est conservé ; réessaie dans un instant.";
+  const keepsMessage = error.step === "envoi du message" || error.step === "réinjection du contexte";
+  const kept = keepsMessage ? " Ton message est conservé ;" : "";
+  const where = `à l’étape « ${error.step} »`;
+  switch (classifyAnythingLLMError(error)) {
+    case "timeout":
+      return `Délai dépassé : AnythingLLM n’a pas répondu à temps ${where}.${kept} Réessaie dans un instant.`;
+    case "unreachable":
+      return `AnythingLLM est injoignable ${where} (instance arrêtée ou réseau).${kept} Réessaie dans un instant.`;
+    case "unavailable":
+      return `AnythingLLM est indisponible ${where} (HTTP ${error.status}).${kept} Réessaie dans un instant.`;
+    case "rate-limit":
+      return `Le modèle utilisé par AnythingLLM a atteint sa limite de débit (HTTP 429) ${where}, sans délai indiqué.${kept} Attends une minute puis réessaie.`;
+    case "config":
+      return "La configuration serveur du tuteur est indisponible.";
+    case "response":
+      return `${error.message} Vérifie les champs de réponse dans /api/docs.`;
+    default:
+      return `Erreur AnythingLLM ${where}${error.status === null ? "" : ` (HTTP ${error.status})`}.${kept} Réessaie.`;
   }
-  if (error.status === 502 || error.status === 503 || error.status === 504) {
-    return "AnythingLLM est indisponible. Ton message est conservé ; réessaie dans un instant.";
-  }
-  if (error.kind === "config") return "La configuration serveur du tuteur est indisponible.";
-  if (error.kind === "response") return `${error.message} Vérifie les champs de réponse dans /api/docs.`;
-  return `Erreur AnythingLLM à l’étape « ${error.step} »${error.status === null ? "" : ` (HTTP ${error.status})`}. Ton message est conservé ; clique sur Réessayer.`;
 }

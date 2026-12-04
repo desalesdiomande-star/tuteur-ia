@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stepForStatus } from "@/lib/server/api-error";
 import { segmentSpeechText } from "@/lib/tutor/speech-text";
 import { consumeTtsAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
@@ -21,7 +22,7 @@ const geminiResponseSchema = z.object({
 });
 
 function jsonError(message: string, status: number, headers?: HeadersInit) {
-  return NextResponse.json({ error: message }, {
+  return NextResponse.json({ step: stepForStatus(status), message, error: message }, {
     status,
     headers: { "Cache-Control": "no-store", ...headers },
   });

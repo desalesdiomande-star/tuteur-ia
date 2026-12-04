@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
+import { zodFieldErrors } from "@/lib/forms/field-errors";
 import type { MutationState } from "@/app/actions/subjects";
 
 const chapterSchema = z.object({
@@ -27,7 +28,7 @@ function parseChapter(formData: FormData) {
 
 export async function createChapter(_state: MutationState, formData: FormData): Promise<MutationState> {
   const parsed = parseChapter(formData);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Vérifiez les champs." };
+  if (!parsed.success) return zodFieldErrors(parsed.error.issues);
 
   const { supabase, userId } = await getAuthenticatedClient();
   const { error } = await supabase.from("chapters").insert({
@@ -47,7 +48,7 @@ export async function updateChapter(_state: MutationState, formData: FormData): 
   const id = idSchema.safeParse(read(formData, "id"));
   const parsed = parseChapter(formData);
   if (!id.success) return { error: "Identifiant de chapitre invalide." };
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Vérifiez les champs." };
+  if (!parsed.success) return zodFieldErrors(parsed.error.issues);
 
   const { supabase } = await getAuthenticatedClient();
   const { error } = await supabase.from("chapters").update({

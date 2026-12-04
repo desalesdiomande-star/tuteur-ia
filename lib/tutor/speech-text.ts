@@ -1,5 +1,7 @@
+import { speakScoresOn20 } from "./score.ts";
+
 export function cleanSpeechText(markdown: string): string {
-  return markdown
+  return speakScoresOn20(markdown)
     .replace(/```[^\n]*\n([\s\S]*?)```/g, " $1 ")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
