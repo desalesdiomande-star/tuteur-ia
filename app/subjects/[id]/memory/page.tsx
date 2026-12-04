@@ -2,8 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { AppShell } from "@/app/ui/AppShell";
-import { SubmitButton } from "@/app/ui/SubmitButton";
-import { deleteMemory } from "@/app/actions/memories";
+import { DeleteMemoryDialog } from "@/app/ui/MemoryDialogs";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 import { refreshStaleMemories } from "@/lib/server/pedagogical-memory";
 import { MIN_EVALUATIONS_FOR_MEMORY, type MemoryItem } from "@/lib/tutor/memory";
@@ -54,11 +53,7 @@ export default async function SubjectMemoryPage({ params }: { params: Promise<{ 
             return <article className="memory-card" key={memory.id}>
               <div className="memory-card-heading">
                 <div><h2>{titles.get(memory.concept_id ?? "") ?? "Concept supprimé"}</h2><p>{memory.content}</p></div>
-                <form action={deleteMemory}>
-                  <input type="hidden" name="memoryId" value={memory.id} />
-                  <input type="hidden" name="subjectId" value={subject.id} />
-                  <SubmitButton secondary pendingLabel="Suppression…">Supprimer</SubmitButton>
-                </form>
+                <DeleteMemoryDialog memoryId={memory.id} subjectId={subject.id} conceptTitle={titles.get(memory.concept_id ?? "") ?? "Concept supprimé"} />
               </div>
               <div className="memory-columns">
                 <section><h3>Erreurs observées</h3>{errors.length ? <ul>{errors.map((item, index) => <li key={index}>{item.text}<small> · évaluation du {formatDate(item.assessedAt)}</small></li>)}</ul> : <p className="memory-empty">Aucune erreur relevée.</p>}</section>

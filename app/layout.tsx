@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ToastProvider } from "@/app/ui/Toast";
 
 export const metadata: Metadata = {
   title: "Tuteur — votre espace d’apprentissage",
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="fr" className="h-full antialiased">
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full"><ToastProvider>{children}</ToastProvider></body>
     </html>
   );
 }

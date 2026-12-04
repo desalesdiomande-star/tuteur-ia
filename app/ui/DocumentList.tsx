@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useActionState } from "react";
 import { archiveDocument } from "@/app/actions/documents";
-import type { MutationState } from "@/app/actions/subjects";
+import { DeleteDialog } from "@/app/ui/DeleteDialog";
+import { ArchiveIcon } from "@/app/ui/icons";
 
 export type SubjectDocument = {
   id: string;
@@ -23,19 +23,27 @@ const statusLabels: Record<SubjectDocument["status"], string> = {
   archived: "Archivé",
 };
 
-const emptyState: MutationState = {};
-
-function ArchiveButton({ documentId, subjectId }: { documentId: string; subjectId: string }) {
-  const [state, action] = useActionState(archiveDocument, emptyState);
-  return (
-    <form action={action}>
-      <input type="hidden" name="documentId" value={documentId} />
-      <input type="hidden" name="subjectId" value={subjectId} />
-      {state.error ? <p className="form-message form-error" role="alert">{state.error}</p> : null}
-      {state.success ? <p className="form-message form-success" role="status">{state.success}</p> : null}
-      <button className="document-action" type="submit">Archiver</button>
-    </form>
-  );
+function ArchiveButton({ document, subjectId }: { document: SubjectDocument; subjectId: string }) {
+  return <DeleteDialog
+    title={`Archiver « ${document.file_name} » ?`}
+    consequences={[
+      "Le document passe à l’état « Archivé » : il n’est plus proposé pour rattacher des concepts ni pour en proposer de nouveaux.",
+      "Le fichier n’est pas effacé et reste téléchargeable.",
+    ]}
+    triggerLabel="Archiver"
+    triggerClassName="document-action"
+    triggerAriaLabel={`Archiver ${document.file_name}`}
+    icon={<ArchiveIcon />}
+    confirmLabel="Archiver"
+    busyLabel="Archivage…"
+    successMessage="Document archivé."
+    action={() => {
+      const formData = new FormData();
+      formData.set("documentId", document.id);
+      formData.set("subjectId", subjectId);
+      return archiveDocument({}, formData);
+    }}
+  />;
 }
 
 function DocumentRow({ document, subjectId }: { document: SubjectDocument; subjectId: string }) {
@@ -94,7 +102,7 @@ function DocumentRow({ document, subjectId }: { document: SubjectDocument; subje
       <div className="document-actions">
         <button className="document-action" type="button" disabled={busy} onClick={download}>Télécharger</button>
         {document.status === "failed" ? <button className="document-action" type="button" disabled={busy} onClick={retry}>{busy ? "Reprise…" : "Réessayer"}</button> : null}
-        {document.status !== "archived" ? <ArchiveButton documentId={document.id} subjectId={subjectId} /> : null}
+        {document.status !== "archived" ? <ArchiveButton document={document} subjectId={subjectId} /> : null}
       </div>
     </article>
   );

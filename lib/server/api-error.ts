@@ -4,6 +4,8 @@ import { GroqJsonError } from "@/lib/server/groq-json-core";
 export type ApiErrorExtra = {
   retryAfterSeconds?: number | null;
   limitType?: string;
+  /** Champ du formulaire concerné (message affiché sous ce champ). */
+  field?: string;
 };
 
 /**

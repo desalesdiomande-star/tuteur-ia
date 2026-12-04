@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
+import { zodFieldErrors } from "@/lib/forms/field-errors";
 import type { MutationState } from "@/app/actions/subjects";
 
 /** Titre d'une séance : seul champ modifiable (mode, matière et questions ne changent pas une fois créés). */
@@ -18,7 +19,7 @@ function read(formData: FormData, key: string) {
 
 export async function updateSessionTitle(_state: MutationState, formData: FormData): Promise<MutationState> {
   const parsed = sessionTitleSchema.safeParse({ id: read(formData, "id"), title: read(formData, "title") });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Vérifiez les champs." };
+  if (!parsed.success) return zodFieldErrors(parsed.error.issues);
 
   const { supabase, userId } = await getAuthenticatedClient();
   const { data, error } = await supabase.from("review_sessions")

@@ -282,3 +282,16 @@ Cas observé (examen, 7 concepts dans la matière, 5 questions sur le concept pr
 **Cause :** `generateDistinctQuestion` passait aux concepts de repli quand un concept n'avait plus de passage neuf, mais **pas** quand ses questions restaient des doublons : il abandonnait tout de suite.
 
 **Correction :** après la régénération sur le concept prévu, un essai unique sur chaque concept de repli (au plus 2), avec tous les énoncés refusés dans la liste à éviter. Au pire 4 appels Groq par question, contre 2 avant. L'emplacement garde son type et son barème. L'échec clair n'arrive qu'en dernier recours, et un doublon n'est jamais enregistré. Deux tests ajoutés dans `test/question-uniqueness.test.ts`.
+
+## Refonte UX des formulaires
+
+| # | Décision | Raison |
+|---|----------|--------|
+| U1 | Composants communs créés une fois : `Modal` (fenêtre sur PC, panneau qui monte du bas ≤ 560 px, en CSS), `ConfirmDialog`, `Toast` (`ToastProvider` dans `app/layout.tsx`), `EntityFormDialog`, `DeleteDialog`. | Réutilisés partout, un seul comportement à tester. |
+| U2 | Accessibilité de `Modal` : `<dialog>` + `showModal()` (fond inerte), `aria-modal`, titre via `aria-labelledby`, boucle Tab / Maj+Tab, fermeture par Échap, croix ou clic sur le fond, retour du focus au bouton d'origine. | Exigence d'accessibilité. |
+| U3 | Modification : le bouton est désactivé tant qu'aucun champ ne change ; le récapitulatif ne montre que les champs modifiés (ancienne → nouvelle valeur, libellés lisibles). Les champs portent un `data-label` ; le calcul des différences est pur (`diffSnapshots`) et testé. Fermeture avec des changements : « Abandonner les modifications ? ». | Confirmation éclairée, pas de perte de saisie. |
+| U4 | L'action envoyée est lue dans une ref et consommée avant l'appel : un nouveau rendu pendant l'envoi ne relance jamais l'enregistrement ; la fenêtre ne peut pas se fermer pendant l'envoi. | Pas de double envoi. |
+| U5 | Suppressions : fenêtre de conséquences calculées d'après les vraies clés étrangères (`ON DELETE CASCADE`). Attention : supprimer un chapitre supprime aussi ses concepts **et les documents rattachés à ce chapitre**, ce qui est désormais affiché. Matière : nom à retaper, revérifié côté serveur (`deleteSubject` compare `confirmName`). Archivage de document et suppression de mémoire passent aussi par une confirmation. | Jamais de suppression en un clic, conséquences exactes. |
+| U6 | Validation Zod serveur inchangée ; les actions renvoient en plus `fieldErrors` (`lib/forms/field-errors.ts`) et la route des concepts un `field`, affiché sous le champ concerné. | Messages au bon endroit. |
+| U7 | Listes actualisées par `router.refresh()` (rendu serveur à jour, sans rechargement complet). `ConceptManager` lit désormais ses concepts depuis les props au lieu d'un état local. | Une seule source de vérité. |
+| U8 | Import PDF dans une fenêtre (« Importer un PDF ») : la liste des documents prend toute la largeur. La page `/sessions/new` reste accessible (aucun lien interne n'y mène plus). | Aucun formulaire permanent. |

@@ -151,3 +151,28 @@ Cocher chaque ligne ; noter tout écart avec l'heure, la page et le message affi
 | 9.9 | Touche Échap, bouton de fermeture, fond assombri | La fenêtre se ferme par Échap ou par son bouton ; fond assombri derrière |
 | 9.10 | Ordinateur ≥ 1280 px | Grilles des pages inchangées (liste + colonne de droite) |
 | 9.11 | Téléphone ≤ 430 px | Fenêtre en panneau ancré en bas, champs empilés, boutons pleine largeur, rien ne déborde |
+
+## 10. Refonte des formulaires (modales, récapitulatif, suppressions)
+
+À faire sur ordinateur (≥ 1280 px) puis en largeur mobile 375 px (outils de développement du navigateur, mode appareil).
+
+| # | Action | Résultat attendu |
+|---|--------|------------------|
+| 10.1 | Ouvrir Matières, une matière, Séances, une séance, Ma mémoire, Paramètres | Aucun formulaire d'ajout ou de modification affiché en permanence, seulement des boutons : « + Nouvelle matière », « + Ajouter un chapitre », « + Ajouter un concept », « Proposer des concepts », « Importer un PDF », « Nouvelle séance », « Modifier » |
+| 10.2 | Ouvrir une fenêtre au clavier (Tab puis Entrée) | Le titre est annoncé, le focus va dans la fenêtre ; Tab et Maj+Tab restent dans la fenêtre |
+| 10.3 | Fermer par Échap, par la croix, puis par un clic sur le fond assombri | La fenêtre se ferme ; le focus revient sur le bouton qui l'a ouverte |
+| 10.4 | Mobile 375 px : ouvrir n'importe quelle fenêtre | Panneau qui monte du bas, poignée en haut, boutons empilés pleine largeur, rien ne déborde |
+| 10.5 | « Modifier » une matière sans rien changer | « Enregistrer les modifications » désactivé, message « Modifiez au moins un champ » |
+| 10.6 | Changer le nom puis « Enregistrer les modifications » | Récapitulatif : uniquement « Nom », ancienne valeur barrée → nouvelle valeur ; boutons « Revenir » / « Confirmer » ; rien n'est encore enregistré |
+| 10.7 | « Revenir » | Retour au formulaire, saisie conservée |
+| 10.8 | « Confirmer » | Bouton « Enregistrement… » (un seul envoi), fenêtres fermées, toast « Matière mise à jour. », nom à jour sans rechargement de la page |
+| 10.9 | Modifier un champ puis fermer (Échap, croix, Annuler ou clic extérieur) | « Abandonner les modifications ? » : « Continuer la saisie » revient au formulaire, « Abandonner » ferme sans rien enregistrer |
+| 10.10 | Même parcours pour un chapitre, un concept (chapitre, documents cochés) et le titre d'une séance | Récapitulatif avec libellés lisibles (nom du chapitre, noms des documents) |
+| 10.11 | Ajouter un concept au nom déjà utilisé | Fenêtre toujours ouverte, message « Un concept porte déjà ce nom… » sous le champ Nom, toast d'erreur |
+| 10.12 | Ajouter un concept sans chapitre ni document | Message sous le champ Chapitre |
+| 10.13 | « Supprimer » un chapitre | Fenêtre : « N concepts et M documents PDF rattachés à ce chapitre seront supprimés. » ; rien n'est supprimé avant « Supprimer définitivement » |
+| 10.14 | « Supprimer » la matière | Conséquences chiffrées (chapitres, concepts, documents, séances, évaluations) ; bouton désactivé tant que le nom exact n'est pas retapé ; après suppression, retour à « Mes matières » et toast |
+| 10.15 | « Supprimer » un concept, « Archiver » un document, « Supprimer » une mémoire | Toujours une fenêtre qui explique les conséquences ; jamais en un clic |
+| 10.16 | « Proposer des concepts » | Fenêtre avec chargement, puis propositions cochées, cases alignées ; chapitre et documents choisis pour chaque proposition cochée ; « Ajouter la sélection (N) » ; toast « N concepts ajoutés. », liste à jour |
+| 10.17 | Liste des concepts et cartes de chapitre | « Modifier » et « Supprimer » sont deux boutons distincts, alignés, espacés |
+| 10.18 | « Importer un PDF » | Fenêtre d'import ; elle ne se ferme pas pendant l'envoi ; toast à la fin ; liste des documents actualisée |

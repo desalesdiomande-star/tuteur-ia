@@ -36,7 +36,7 @@ export default async function SubjectsPage() {
           ) : null}
         </section>
         <aside className="form-card">
-          <p className="eyebrow">NOUVEAU DÉPART</p><h2>Ajouter une matière</h2>
+          <p className="eyebrow">NOUVEAU DÉPART</p><h2>Nouvelle matière</h2>
           <p className="form-card-copy">Commencez par créer un espace pour une matière que vous étudiez.</p>
           <AddSubjectDialog />
         </aside>
