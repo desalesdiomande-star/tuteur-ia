@@ -2,25 +2,32 @@ import Link from "next/link";
 import { AppShell } from "@/app/ui/AppShell";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 import { ReviewNowButton } from "@/app/ui/ReviewNowButton";
-import { loadReviewPlan } from "@/lib/server/review-plan";
+import { loadMasteryBySubject, loadReviewPlan } from "@/lib/server/review-plan";
 import { formatScore } from "@/lib/tutor/memory";
 
 export const dynamic = "force-dynamic";
 
 const statistics = [
   { key: "subjects", label: "Matières", caption: "Vos domaines d’étude", icon: "▤", color: "mint" },
-  { key: "chapters", label: "Chapitres", caption: "Notions organisées", icon: "⌁", color: "lilac" },
-  { key: "documents", label: "Documents", caption: "Vos supports de cours", icon: "▧", color: "peach" },
-  { key: "review_sessions", label: "Séances", caption: "Temps d’apprentissage", icon: "◷", color: "blue" },
+  { key: "documents", label: "Documents prêts", caption: "Cours indexés pour le tuteur", icon: "▧", color: "peach" },
+  { key: "sessions", label: "Séances", caption: "Temps d’apprentissage", icon: "◷", color: "blue" },
+  { key: "assessments", label: "Évaluations", caption: "Réponses notées", icon: "✓", color: "lilac" },
 ] as const;
 
 export default async function DashboardPage() {
   const { supabase, userId } = await getAuthenticatedClient();
   const now = new Date();
   const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const [results, plan] = await Promise.all([
-    Promise.all(statistics.map(({ key }) => supabase.from(key).select("id", { count: "exact", head: true }))),
+  const count = { count: "exact", head: true } as const;
+  const [results, plan, mastery] = await Promise.all([
+    Promise.all([
+      supabase.from("subjects").select("id", count).eq("user_id", userId),
+      supabase.from("documents").select("id", count).eq("user_id", userId).eq("status", "ready"),
+      supabase.from("review_sessions").select("id", count).eq("user_id", userId),
+      supabase.from("assessments").select("id", count).eq("user_id", userId).not("score", "is", null),
+    ]),
     loadReviewPlan(supabase, userId, now),
+    loadMasteryBySubject(supabase, userId),
   ]);
   const hasError = results.some((result) => result.error);
 
@@ -65,6 +72,20 @@ export default async function DashboardPage() {
             </li>
           ))}</ol>
         </div> : null}
+      </section>
+
+      <section className="mastery-panel" aria-labelledby="mastery-title">
+        <div className="section-heading"><div><p className="eyebrow">PROGRESSION</p><h2 id="mastery-title">Maîtrise par matière</h2></div></div>
+        {mastery.error ? <div className="notice notice-error" role="alert">La progression n’a pas pu être chargée.</div>
+          : mastery.subjects.length ? <ul className="mastery-list">{mastery.subjects.map((subject) => (
+            <li key={subject.subjectId}>
+              <Link href={`/subjects/${subject.subjectId}`}>{subject.name}</Link>
+              <div className="mastery-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={subject.mastery} aria-label={`Maîtrise ${subject.name}`}><span style={{ width: `${subject.mastery}%` }} /></div>
+              <strong>{formatScore(subject.mastery)} %</strong>
+              <small>{subject.evaluatedConcepts} {subject.evaluatedConcepts > 1 ? "concepts évalués" : "concept évalué"}</small>
+            </li>
+          ))}</ul>
+            : <div className="empty-card compact-empty"><span className="empty-icon" aria-hidden="true">◔</span><h2>Pas encore de mesure.</h2><p>La maîtrise apparaît après tes premières réponses notées en Quiz, Réviser, Ciblé ou Examen.</p></div>}
       </section>
 
       <section className="welcome-panel">

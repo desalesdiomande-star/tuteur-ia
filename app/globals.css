@@ -614,3 +614,34 @@ body { background: var(--paper); color: var(--ink); }
   .review-group-heading { flex-direction: column; align-items: flex-start; }
   .review-now { justify-items: start; }
 }
+
+/* Tableau de bord : maîtrise par matière */
+.mastery-panel { display: grid; gap: 14px; margin-top: 25px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.mastery-panel .section-heading { margin-bottom: 0; }
+.mastery-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.mastery-list li { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(100px, 2fr) 60px auto; align-items: center; gap: 12px; font-size: 13px; }
+.mastery-list a { color: inherit; font-weight: 650; text-decoration: none; }
+.mastery-list small { color: #8a958e; font-size: 11px; }
+.mastery-bar { height: 8px; overflow: hidden; border-radius: 99px; background: #edf2ee; }
+.mastery-bar span { display: block; height: 100%; border-radius: inherit; background: #4f9d69; }
+@media (max-width: 640px) {
+  .mastery-panel { padding: 18px 16px; }
+  .mastery-list li { grid-template-columns: 1fr auto; }
+  .mastery-bar { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Chargement et erreurs de page */
+.page-loading { display: grid; gap: 14px; padding-top: 10px; }
+.page-loading-bar, .page-loading-block { display: block; border-radius: 10px; background: linear-gradient(90deg, #eef2ef 25%, #f7f9f7 50%, #eef2ef 75%); background-size: 200% 100%; animation: page-loading 1.2s ease-in-out infinite; }
+.page-loading-bar { width: 45%; height: 26px; }
+.page-loading-bar.short { width: 28%; height: 14px; }
+.page-loading-block { height: 220px; }
+@keyframes page-loading { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .page-loading-bar, .page-loading-block { animation: none; } }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.page-error { display: grid; min-height: 100vh; place-items: center; padding: 24px; }
+.page-error .empty-card { max-width: 460px; gap: 10px; }
+.page-error h1 { margin: 0; font-size: 20px; }
+.page-error p { max-width: none; }
+.page-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+.page-error small { color: #8a958e; font-size: 11px; }

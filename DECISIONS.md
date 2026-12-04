@@ -103,5 +103,15 @@ Règle : en cas d'information manquante, l'option la plus sûre et la plus simpl
 | P4-5 | Échéance = début du jour UTC (heure d'Abidjan) + intervalle. « À réviser aujourd'hui » = échéance avant demain 0 h UTC, retards compris. Le planning initial a été calculé pour les 5 concepts déjà évalués (tous dus le 4 décembre 2026). | Une date lisible plutôt qu'une heure. |
 | P4-6 | Tableau de bord : concepts dus groupés par matière (rattachement via chapitre, sinon document lié). « Réviser maintenant » crée une séance **Ciblé** avec `conceptIds` (20 au plus), suivie d'un planning sur 7 jours. Un concept sans matière rattachée apparaît dans le compteur mais sans bouton. | Une séance appartient à une seule matière. |
 
+## Phase 5 – Tableau de bord et durabilité
+
+| # | Décision | Raison |
+|---|----------|--------|
+| P5-1 | Statistiques réelles filtrées par `user_id` : matières, documents **prêts**, séances, évaluations notées. « Chapitres » est retiré (peu utile au suivi). | Aucune donnée fictive. |
+| P5-2 | « Maîtrise par matière » = moyenne de `concept_progress.mastery_score` (calculée par trigger) sur les concepts évalués, triée de la plus faible à la plus forte, avec un état vide explicite. Le rattachement concept → matière (chapitre, sinon document) est mis en commun dans `lib/server/concept-subjects.ts`. | Une seule règle de rattachement. |
+| P5-3 | `app/loading.tsx` (squelette dans l'AppShell, sans animation si `prefers-reduced-motion`), `app/error.tsx` (API Next 16 `retry`, sans détail technique, avec la référence `digest`) et `app/not-found.tsx`. Placés à la racine, ils couvrent toutes les pages. | Couverture complète au moindre coût. |
+| P5-4 | Responsive : les nouvelles sections ont leurs points de rupture (640/700/760 px). Les pages existantes en avaient déjà ; à vérifier sur un vrai téléphone (RECETTE). | — |
+| P5-5 | Durabilité vérifiée dans le code : messages, questions, réponses d'examen (sauvegardées 500 ms après la saisie), notes, mémoire et planning sont en base. `localStorage` ne contient que la préférence de lecture automatique de la voix. | Rien de critique côté client. |
+
 ## Décisions des phases suivantes
 (complétées au fil de l'eau)
