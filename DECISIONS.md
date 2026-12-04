@@ -124,5 +124,11 @@ Règle : en cas d'information manquante, l'option la plus sûre et la plus simpl
 | P6-5 | `SecureContextBanner` (dans l'AppShell) avertit quand `window.isSecureContext` est faux (ex. http://192.168.x.x). Lecture via `useSyncExternalStore`, donc pas de différence d'hydratation. | Le micro et `crypto.subtle` exigent un contexte sécurisé. |
 | P6-6 | Nettoyage : plus aucun `console.log/info/debug` (seuls des `console.error` sans données sensibles restent), dossier parasite `projet_mtn/projet_mtn/.next` supprimé. `.env.example` est complet et commenté, et suivi par Git grâce à `!.env.example` dans `.gitignore`. | — |
 
-## Décisions des phases suivantes
-(complétées au fil de l'eau)
+## Phase 7 – Documentation et livraison
+
+| # | Décision | Raison |
+|---|----------|--------|
+| P7-1 | `README.md` réécrit (présentation, schéma du flux, installation, variables, déploiement, limites et coûts, fonctionnalités reportées). Les règles de développement restent dans `CLAUDE.md`, sans doublon. | Un document par usage. |
+| P7-2 | `RECETTE.md` suit l'ordre du protocole du lab (Document, Dialogue, Évaluation, Durabilité), puis Affichage. Chaque ligne précise le résultat attendu ; les cas « erreur d'API » et « données absentes » sont intégrés à chaque bloc. | Tests à faire par le propriétaire. |
+| P7-3 | `A_FAIRE_MANUELLEMENT.md` regroupe les réglages hors code : Supabase (mots de passe divulgués, inscriptions, bucket, URL), Vercel (variables dont `GROQ_FALLBACK_MODEL` et `ASSESSMENT_ENCRYPTION_KEY`, région `dub1`, redéploiement), Railway, Groq/Gemini et GitHub. | Aucune valeur secrète dans le dépôt. |
+| P7-4 | Aucun appel réel à Groq, AnythingLLM ou Gemini n'a été fait pendant la mission ; la vérification réelle ponctuelle est laissée au propriétaire (RECETTE 3.1–3.5 et A_FAIRE §6). La branche n'est ni poussée ni fusionnée. | Économie de quota et accord du propriétaire requis. |

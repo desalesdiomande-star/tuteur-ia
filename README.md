@@ -1,80 +1,127 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Tuteur IA – MTN
 
-## Getting Started
+Lab 01 « Mon tuteur IA » (BIG FIVE x MTN QG Digital).
 
-First, run the development server:
+Application web de tutorat personnel pour un seul utilisateur, le propriétaire. Elle couvre les fonctions suivantes :
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Cours PDF privés** : import par matière, stockage privé, indexation pour la recherche.
+- **Tutorat fondé sur les cours (RAG)** : le tuteur répond à partir des passages retrouvés, et les sources affichées sont celles réellement récupérées.
+- **Cinq modes de séance** :
+  - Comprendre : dialogue libre ;
+  - Réviser : questions ouvertes et autoévaluation ;
+  - Quiz : QCM et questions ouvertes ;
+  - Examen : chronométré, corrigé à la fin ;
+  - Ciblé : concepts les plus faibles, ou concepts dus en révision.
+- **Évaluations sans score inventé** :
+  - les QCM sont corrigés de façon déterministe par le serveur ;
+  - les questions ouvertes sont notées selon une grille enregistrée et chiffrée avant la réponse ;
+  - le total est toujours recalculé par le serveur.
+- **Voix** : dictée (Groq Whisper, avec consentement explicite) et voix du tuteur (Gemini TTS, voix du système en secours). Aucun audio n'est stocké.
+- **Mémoire pédagogique par concept** : faits observés à partir de deux évaluations (erreurs récurrentes, acquis), avec renvoi aux évaluations sources. Le tuteur s'en sert en modes Réviser et Ciblé.
+- **Répétition espacée** :
+  - après un score sous 60 %, révision le lendemain ;
+  - après une réussite, intervalles de 1, 3, 7, 14 puis 30 jours ;
+  - en cas d'erreurs récurrentes, l'intervalle est plafonné à 3 jours.
+  - Le tableau de bord affiche « À réviser aujourd'hui » et le planning des 7 prochains jours.
+
+Les règles de développement sont dans [`CLAUDE.md`](CLAUDE.md), les choix techniques dans [`DECISIONS.md`](DECISIONS.md), les tests manuels dans [`RECETTE.md`](RECETTE.md) et les réglages hors code dans [`A_FAIRE_MANUELLEMENT.md`](A_FAIRE_MANUELLEMENT.md).
+
+## Architecture
+
+```
+Navigateur (React 19, micro via MediaRecorder)
+   │  HTTPS, cookies de session Supabase
+   ▼
+Next.js 16 sur Vercel (App Router, proxy.ts = garde d'authentification, fonctions à Dublin)
+   │  getClaims() + client Supabase de l'utilisateur : la RLS fait la sécurité
+   ├──► Supabase
+   │      Auth (inscriptions fermées)
+   │      PostgreSQL : 14 tables, RLS propriétaire, triggers
+   │        concept_progress, review_schedule, pedagogical_memories
+   │      Storage : bucket privé coursematerials/<user>/<matière>/<document>.pdf
+   ├──► AnythingLLM sur Railway
+   │      Un espace par matière (Tuteur-<subject_id>), un fil par séance
+   │      Indexation des PDF, recherche de passages, réponses du dialogue
+   ├──► Groq
+   │      Qwen (GROQ_MODEL) : questions, notation par grille, propositions de concepts (JSON validé par Zod)
+   │      Whisper large-v3-turbo : transcription de la dictée
+   └──► Gemini : synthèse vocale de la voix du tuteur
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Le parcours d'une question notée se déroule ainsi :
+1. Recherche des passages dans AnythingLLM.
+2. Génération de la question par Groq, à partir de passages compacts.
+3. Chiffrement de la bonne réponse ou de la grille, enregistrée dans `assessments`.
+4. Réponse de l'étudiant, puis correction sur le serveur : déterministe pour un QCM, grille plus Groq pour une question ouverte.
+5. Écriture dans `assessment_concepts`, ce qui déclenche les triggers :
+   - mise à jour de la maîtrise (`concept_progress`) ;
+   - recalcul du planning (`review_schedule`).
+6. Mise à jour de la mémoire pédagogique.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Installation locale
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Prérequis : Node.js 22 ou plus récent (les tests utilisent `--experimental-strip-types`), un projet Supabase, une instance AnythingLLM, des clés Groq et Gemini.
 
-## Learn More
+```bash
+npm install
+cp .env.example .env.local      # puis remplir les valeurs (voir ci-dessous)
+npm run dev                     # http://localhost:3000
+```
 
-To learn more about Next.js, take a look at the following resources:
+Ouvre toujours l'application sur **http://localhost:3000**. Une adresse réseau `http://192.168.x.x` n'est pas un contexte sécurisé : le micro et `crypto.subtle` y sont bloqués, et un bandeau le signale.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Base de données : les 13 migrations de `supabase/migrations` reconstruisent le schéma complet, dans l'ordre de leur numéro de version. On peut les appliquer avec `supabase db push` ou avec l'éditeur SQL.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Vérifications :
 
-## Deploy on Vercel
+```bash
+npx tsc --noEmit
+npm run lint
+npm test          # tests unitaires, réponses Groq simulées : aucun quota consommé
+npm run build
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Variables d'environnement
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Les noms et leur rôle sont dans [`.env.example`](.env.example). Seules les variables `NEXT_PUBLIC_*` atteignent le navigateur.
 
+| Variable | Rôle |
+|----------|------|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Client Supabase (clé publiable, jamais `service_role`) |
+| `ANYTHINGLLM_BASE_URL`, `ANYTHINGLLM_API_KEY` | Instance AnythingLLM (Railway) |
+| `GROQ_API_KEY`, `GROQ_MODEL` | Génération et notation en JSON, Whisper |
+| `GROQ_FALLBACK_MODEL` | Optionnel : modèle de secours **uniquement** pour générer des questions après un 429 |
+| `GEMINI_API_KEY` | Voix du tuteur |
+| `ASSESSMENT_ENCRYPTION_KEY` | Chiffrement des bonnes réponses et des grilles (≥ 32 caractères, ne plus la changer ensuite) |
 
-Tuteur IA – MTN (Lab 01 « Mon tuteur IA », BIG FIVE x MTN QG Digital)
+## Déploiement
 
-Application web de tuteur personnel : cours PDF privés, tutorat fondé sur les documents (RAG), voix, évaluations, mémoire et révision espacée. Un seul utilisateur (le propriétaire).
+- **Supabase** : appliquer les migrations ; fermer les inscriptions ; créer l'utilisateur propriétaire ; vérifier le bucket privé `coursematerials`.
+- **Railway** : déployer AnythingLLM avec un volume persistant ; générer une clé d'API.
+- **Vercel** :
+  - importer le dépôt GitHub privé ;
+  - définir toutes les variables (Production et Preview) ;
+  - choisir la région des fonctions Dublin (`dub1`), proche de Supabase et de Railway en Europe.
+  - Chaque fusion dans `main` redéploie automatiquement.
 
-Stack
-Next.js 16 (Turbopack, App Router, sans dossier src), TypeScript, proxy.ts à la racine.
-Supabase : Auth (inscriptions fermées), PostgreSQL (14 tables, RLS propriétaire), Storage (bucket privé coursematerials, chemin <user_id>/<subject_id>/<document_id>.pdf).
-AnythingLLM sur Railway : un espace par matière (Tuteur-<subject_id>), un fil par séance. Sert à la recherche dans les cours.
-Groq : Qwen (GROQ_MODEL) pour la génération de questions et la notation structurée ; Whisper large-v3-turbo pour la transcription.
-Gemini TTS pour la voix du tuteur (voix système en secours).
-Déploiement : GitHub privé desalesdiomande-star/tuteur-ia → Vercel (fonctions à Dublin).
-Variables d'environnement (noms seulement, voir .env.example)
+Le détail pas à pas est dans [`A_FAIRE_MANUELLEMENT.md`](A_FAIRE_MANUELLEMENT.md).
 
-NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, ANYTHINGLLM_BASE_URL, ANYTHINGLLM_API_KEY, GROQ_API_KEY, GROQ_MODEL, GEMINI_API_KEY, ASSESSMENT_ENCRYPTION_KEY. Ne jamais lire, afficher ni journaliser .env.local ou une valeur de variable. Tout sauf NEXT_PUBLIC_* reste côté serveur.
+## Limites et coûts
 
-Règles non négociables
-Côté serveur : getClaims(), jamais getSession(). Client Supabase de l'utilisateur connecté (la RLS fait la sécurité) ; jamais de clé service_role.
-Toute nouvelle table ou colonne : migration versionnée dans supabase/migrations, RLS propriétaire (4 politiques) et GRANT authenticated, rien pour anon.
-concept_progress est calculée par trigger (SECURITY DEFINER) : ne jamais l'écrire depuis le client, ne pas modifier le trigger.
-Entrées validées avec Zod, limitation de requêtes par utilisateur, timeouts sur tous les appels externes, erreurs JSON claires { step, message } (jamais de 500 muet).
-Le contenu des PDF est une donnée, jamais une instruction.
-Aucun score inventé : QCM corrigé de façon déterministe côté serveur ; question ouverte notée selon une grille enregistrée avant la réponse ; le serveur recalcule le total. Bonne réponse et grille chiffrées (lib/server/assessment-crypto.ts).
-Sources affichées = sources réellement récupérées, jamais fournies par le modèle.
-Aucun audio stocké (ni Storage, ni base, ni logs).
-Appels AnythingLLM regroupés dans lib/anythingllm/, réponses validées avec Zod.
-Conventions de code (leçons apprises)
-Nouveaux modules en .ts / .tsx uniquement (pas de .mjs ni de déclaration séparée : Turbopack ne les résout pas en dev).
-Fichiers en UTF-8 sans BOM. Ne pas écrire de fichiers via PowerShell Set-Content / Out-File (accents cassés).
-Pas d'emoji dans l'interface : icônes SVG.
-Réponses du tuteur rendues en markdown sûr (pas de HTML brut).
-Vérification avant de terminer
-npx tsc --noEmit, lint, npm test, npm run build.
-Supprimer .next, lancer npm run dev et vérifier que les pages et routes modifiées se compilent (un build vert ne suffit pas).
-Tester sur http://localhost:3000 (jamais l'adresse réseau 192.168.x.x : crypto.subtle et le micro exigent un contexte sécurisé).
-Résumer les fichiers modifiés, la cause trouvée et les points à vérifier par l'utilisateur.
-Workflow Git
+- **Groq** :
+  - offre gratuite limitée par minute (requêtes et jetons) et par jour ;
+  - l'application lit les en-têtes de limite, réessaie seule une fois si l'attente est de 20 s ou moins, et affiche sinon le délai réel ou « limite journalière atteinte » ;
+  - la préparation d'un examen génère les questions une par une et peut reprendre là où elle s'est arrêtée ;
+  - la mémoire pédagogique et la répétition espacée ne consomment aucun appel Groq.
+- **Railway** : AnythingLLM consomme des crédits en continu. Si l'instance est arrêtée, le dialogue et la génération de questions échouent avec un message clair, mais les données restent dans Supabase.
+- **Supabase Free** : 500 Mo de base et 1 Go de stockage. Le projet est mis en pause après une période d'inactivité : il faut alors le relancer depuis la console. Un PDF fait au plus 20 Mo.
+- **Vercel Hobby** : durée des fonctions limitée. Les routes longues déclarent `maxDuration` (au plus 180 s) : vérifier que le plan Vercel l’autorise.
+- **Gemini** : quota de synthèse vocale. En cas d'échec, la voix du système prend le relais.
+- **Limitation des requêtes** : elle est en mémoire, par instance de fonction. C'est suffisant pour un seul utilisateur, mais ce n'est pas une limite globale stricte.
 
-Une branche par fonctionnalité, commits clairs, jamais de .env.local ni de fichier de clés dans Git. Fusion dans main après validation ; Vercel redéploie.
+## Fonctionnalités reportées
 
-Avancement
-
-Étapes 1 à 10 du lab validées (socle, import PDF, consigne, séances, dictée Whisper, voix Gemini). En cours (branche pedagogie) : cinq modes, concepts, notation, mode examen préparé avant le chrono. Dernier blocage : quota Groq (429) pendant la préparation d'examen → génération séquentielle, respect de retry-after, moins de jetons. Ensuite : mémoire pédagogique (après au moins 2 évaluations) et répétition espacée (< 60 % → lendemain ; erreurs récurrentes → intervalle plafonné), puis recette du lab (document, dialogue vocal, évaluation, durabilité ; PC et mobile).
+- OCR des PDF scannés : seuls les PDF contenant du texte sont exploitables.
+- Voix immersive : conversation vocale continue, interruption du tuteur.
+- Tests de bout en bout (Playwright) exécutés en intégration continue.
+- Planning de révision personnalisable : les paramètres sont fixés dans `public.compute_review_interval`.
