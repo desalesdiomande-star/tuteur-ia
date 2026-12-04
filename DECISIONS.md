@@ -226,3 +226,9 @@ Constat : journal `[groq-json] rate-limit { limitType: 'requests/minute', retryA
 | QCM refusé : options en double, deux bonnes réponses, preuve absente des passages | `test/question-validator.test.ts` |
 | Grille dont la somme ≠ barème → refusée | `test/open-grading.test.ts` |
 | « c'est la C » reconnu après mélange | `test/question-validator.test.ts`, `test/coherence-regression.test.ts` |
+
+## Partie 7 – Vérification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm test` (110/110) et `npm run build` passent.
+- Le serveur de dev de l'utilisateur tournait déjà (port 3000) : ni arrêté ni supprimé (`.next` y est verrouillé). Les pages et routes modifiées répondent (307 vers /login sans session) ; leur compilation est vérifiée par le build.
+- Le test réel limité (quiz de 5 questions) demande une session connectée : il est à faire par l'utilisateur (RECETTE 6.1 à 6.13).

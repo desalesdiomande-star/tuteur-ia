@@ -68,9 +68,9 @@ Cocher chaque ligne ; noter tout écart avec l'heure, la page et le message affi
 | 3.12 | **Erreur d'API** : quota Groq atteint pendant la préparation | Si l'attente est courte, compte à rebours puis reprise ; si elle est longue ou journalière, message avec le délai réel, la préparation pouvant reprendre plus tard |
 | 3.13 | Évaluer deux fois le même concept, puis ouvrir Matière → « Ma mémoire » | Carte du concept : nombre d'évaluations, moyenne, erreurs observées et acquis, chacun avec la date de l'évaluation source |
 | 3.14 | Supprimer cette mémoire | Elle disparaît ; elle revient seulement après une nouvelle évaluation du concept |
-| 3.15 | Tableau de bord après des évaluations | « Maîtrise par matière » cohérente avec les notes ; « À réviser aujourd'hui » liste les concepts sous 60 % |
+| 3.15 | Tableau de bord après des évaluations | « Maîtrise par matière » cohérente avec les notes ; « À réviser aujourd'hui » liste les concepts sous 12/20 (60 % en interne) |
 | 3.16 | « Réviser maintenant » | Ouvre une séance Ciblé dont les questions portent sur les concepts dus |
-| 3.17 | Réussir (≥ 60 %) un concept dû | Il quitte « aujourd'hui » et réapparaît plus tard dans le planning sur 7 jours |
+| 3.17 | Réussir (≥ 12/20) un concept dû | Il quitte « aujourd'hui » et réapparaît plus tard dans le planning sur 7 jours |
 
 ## 4. Durabilité
 
@@ -92,3 +92,21 @@ Cocher chaque ligne ; noter tout écart avec l'heure, la page et le message affi
 | 5.2 | Téléphone ≤ 430 px : tableau de bord, matière, séance, examen, mémoire | Rien ne déborde horizontalement ; le planning sur 7 jours passe en liste |
 | 5.3 | Pendant un chargement lent | Squelette de chargement, puis contenu |
 | 5.4 | Erreur serveur inattendue | Page « Cette page n'a pas pu s'afficher » avec « Réessayer » et une référence |
+
+## 6. Cohérence des questions et des notes
+
+| # | Action | Résultat attendu |
+|---|--------|------------------|
+| 6.1 | Quiz de 5 questions sur une matière dont les documents sont prêts | 5 énoncés tous différents, aucune reformulation proche ; les concepts tournent (jamais deux fois de suite le même s'il en existe d'autres) |
+| 6.2 | Noter la lettre correcte de chaque QCM sur deux ou trois quiz | Les bonnes réponses ne sont pas toujours A : plusieurs lettres apparaissent |
+| 6.3 | Relancer un quiz sur le même concept le lendemain | Aucune question des 7 derniers jours n'est reposée telle quelle |
+| 6.4 | Matière avec très peu de contenu, examen de 10 questions | La préparation s'arrête avec « ne permettent pas de préparer plus de N questions distinctes » et propose de commencer avec les questions prêtes ; aucun doublon |
+| 6.5 | Répondre faux à un QCM | « Ta réponse : X — c'est faux : raison », puis « Bonne réponse : Y — explication », puis les sources ; note 0/20 |
+| 6.6 | Répondre juste à un QCM | « Ta réponse : Y — c'est juste », note 20/20 |
+| 6.7 | Répondre « B ou C », puis « je sais pas » | Demande de précision, aucune note |
+| 6.8 | Question ouverte : répondre « je sais pas », puis une réponse hors sujet | 0/20 avec une explication, sans points de politesse |
+| 6.9 | Partout (correction, examen, tableau de bord, planning, mémoire) | Notes affichées sur 20, au demi-point, avec virgule (« 12,5/20 ») ; aucun « /100 » ni « % » de note |
+| 6.10 | Écouter une correction ou une mémoire à voix haute | La note est lue « 12,5 sur 20 » |
+| 6.11 | Examen : répondre à des questions, naviguer, actualiser la page | Seulement « Réponse enregistrée » : aucune note, bonne réponse, explication ni source avant « Rendre l'examen » ou la fin du temps |
+| 6.12 | Pendant l'examen, outils du navigateur → Réseau : regarder les réponses de `/assess` et `/questions` | Aucun champ `score`, `result`, `correctOption`, `explanation` ni source |
+| 6.13 | Rendre l'examen avec une question sans réponse | Note = points obtenus / points prévus de toutes les questions × 20 (QCM 2 pts, ouverte 5 pts) ; la question sans réponse compte 0 |
