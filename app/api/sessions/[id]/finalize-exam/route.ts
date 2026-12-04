@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { decryptAssessmentPayload } from "@/lib/server/assessment-crypto";
 import { recognizeMcqAnswer, type GeneratedQuestion } from "@/lib/tutor/assessment";
 import { gradeOpen } from "@/app/api/sessions/[id]/assess/route";
-import { calculateExamScore, isPastDeadline } from "@/lib/tutor/exam";
+import { calculateExamScore, isPastDeadline, questionMaxPoints } from "@/lib/tutor/exam";
 import { GroqJsonError } from "@/lib/server/groq-json";
 import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
 import { refreshConceptMemories } from "@/lib/server/pedagogical-memory";
@@ -40,7 +40,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     for (const assessment of assessments) {
       if (assessment.assessment_result) {
         const payload = decryptAssessmentPayload<GeneratedQuestion & { sources: unknown[] }>(assessment.question_payload);
-        scored.push({ assessmentId: assessment.id, score: Number(assessment.score ?? 0), result: assessment.assessment_result, conceptIds: payload.conceptIds, type: payload.type, maxPoints: payload.type === "mcq" ? 1 : payload.rubric.reduce((sum, criterion) => sum + criterion.maxPoints, 0), ...(payload.type === "open" ? { criterionMaxPoints: Object.fromEntries(payload.rubric.map((criterion) => [criterion.id, criterion.maxPoints])) } : {}), answered: Boolean(assessment.answer) });
+        scored.push({ assessmentId: assessment.id, score: Number(assessment.score ?? 0), result: assessment.assessment_result, conceptIds: payload.conceptIds, type: payload.type, maxPoints: questionMaxPoints(payload), ...(payload.type === "open" ? { criterionMaxPoints: Object.fromEntries(payload.rubric.map((criterion) => [criterion.id, criterion.maxPoints])) } : {}), answered: Boolean(assessment.answer) });
         continue;
       }
       const question = decryptAssessmentPayload<GeneratedQuestion & { sources: unknown[] }>(assessment.question_payload);
@@ -64,7 +64,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       if (message?.assessment_question && typeof message.assessment_question === "object") {
         await supabase.from("messages").update({ assessment_question: { ...(message.assessment_question as Record<string, unknown>), result: { score, result } } }).eq("id", message.id).eq("user_id", userId.data);
       }
-      scored.push({ assessmentId: assessment.id, score, result, conceptIds: question.conceptIds, type: question.type, maxPoints: question.type === "mcq" ? 1 : question.rubric.reduce((sum, criterion) => sum + criterion.maxPoints, 0), ...(question.type === "open" ? { criterionMaxPoints: Object.fromEntries(question.rubric.map((criterion) => [criterion.id, criterion.maxPoints])) } : {}), answered: Boolean(assessment.answer) });
+      scored.push({ assessmentId: assessment.id, score, result, conceptIds: question.conceptIds, type: question.type, maxPoints: questionMaxPoints(question), ...(question.type === "open" ? { criterionMaxPoints: Object.fromEntries(question.rubric.map((criterion) => [criterion.id, criterion.maxPoints])) } : {}), answered: Boolean(assessment.answer) });
     }
   } catch (caught) {
     if (caught instanceof GroqJsonError) return groqErrorResponse("grading", caught);

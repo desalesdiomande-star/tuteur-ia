@@ -9,7 +9,7 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
  * Ne fait rien pour un concept évalué moins de deux fois ou dont les évaluations n'ont pas changé.
  * Un échec ne doit jamais faire échouer la notation : il est journalisé et ignoré.
  */
-export async function refreshConceptMemories(supabase: Supabase, userId: string, conceptIds: string[]) {
+export async function refreshConceptMemories(supabase: Supabase, userId: string, conceptIds: string[], options: { force?: boolean } = {}) {
   const ids = [...new Set(conceptIds)];
   if (!ids.length) return;
   try {
@@ -20,11 +20,12 @@ export async function refreshConceptMemories(supabase: Supabase, userId: string,
     const [{ data: assessments, error: assessmentsError }, { data: existing }] = await Promise.all([
       supabase.from("assessments").select("id,subject_id,assessed_at,assessment_result")
         .eq("user_id", userId).in("id", assessmentIds).not("assessment_result", "is", null),
-      supabase.from("pedagogical_memories").select("concept_id,source_assessment_ids").eq("user_id", userId).in("concept_id", ids),
+      supabase.from("pedagogical_memories").select("concept_id,source_assessment_ids,content").eq("user_id", userId).in("concept_id", ids),
     ]);
     if (assessmentsError || !assessments) return;
     const byId = new Map(assessments.map((assessment) => [assessment.id, assessment]));
     const stored = new Map((existing ?? []).map((row) => [row.concept_id as string, row.source_assessment_ids as string[]]));
+    const staleFormat = new Set((existing ?? []).filter((row) => isStaleMemoryContent(row.content)).map((row) => row.concept_id as string));
 
     for (const conceptId of ids) {
       const evaluations: MemoryEvaluation[] = links.filter((link) => link.concept_id === conceptId && byId.has(link.assessment_id)).map((link) => {
@@ -38,7 +39,7 @@ export async function refreshConceptMemories(supabase: Supabase, userId: string,
       });
       const memory = buildConceptMemory(evaluations);
       if (!memory) continue;
-      if (stored.has(conceptId) && !memoryNeedsRefresh(stored.get(conceptId), memory.sourceAssessmentIds)) continue;
+      if (!options.force && !staleFormat.has(conceptId) && stored.has(conceptId) && !memoryNeedsRefresh(stored.get(conceptId), memory.sourceAssessmentIds)) continue;
       const latest = byId.get(memory.sourceAssessmentIds[0]!);
       const { error } = await supabase.from("pedagogical_memories").upsert({
         user_id: userId,
@@ -60,13 +61,27 @@ export async function refreshConceptMemories(supabase: Supabase, userId: string,
   }
 }
 
+/** Ancien format (notes en pourcentage) : à recalculer pour l'affichage sur 20. */
+export function isStaleMemoryContent(content: unknown) {
+  return typeof content === "string" && /d %/.test(content);
+}
+
+/** Recalcule les mémoires encore à l'ancien format (jamais celles qui ont été supprimées : elles n'existent plus). */
+export async function refreshStaleMemories(supabase: Supabase, userId: string, rows: { concept_id: string | null; content: unknown }[]) {
+  const stale = rows.filter((row) => row.concept_id && isStaleMemoryContent(row.content)).map((row) => row.concept_id as string);
+  if (stale.length) await refreshConceptMemories(supabase, userId, stale, { force: true });
+  return stale.length > 0;
+}
+
 /** Contexte compact des mémoires d'une matière (concepts ciblés en priorité), pour réviser et ciblé. */
-export async function memoryContextForSubject(supabase: Supabase, userId: string, subjectId: string, preferredConceptIds: string[] = [], limit = 4) {
+export async function memoryContextForSubject(supabase: Supabase, userId: string, subjectId: string, preferredConceptIds: string[] = [], limit = 4, staleChecked = false): Promise<string> {
   const { data: rows } = await supabase.from("pedagogical_memories")
     .select("concept_id,content,recurring_errors,acquired_points,updated_at")
     .eq("user_id", userId).eq("subject_id", subjectId).eq("memory_type", "concept")
     .order("updated_at", { ascending: false }).limit(20);
   if (!rows?.length) return "";
+  // Un seul recalcul : si le format reste ancien (concept sans assez d'évaluations), on poursuit sans boucler.
+  if (!staleChecked && await refreshStaleMemories(supabase, userId, rows)) return memoryContextForSubject(supabase, userId, subjectId, preferredConceptIds, limit, true);
   const preferred = new Set(preferredConceptIds);
   const selected = [...rows].sort((a, b) => Number(preferred.has(b.concept_id as string)) - Number(preferred.has(a.concept_id as string))).slice(0, limit);
   const { data: concepts } = await supabase.from("concepts").select("id,title").eq("user_id", userId)

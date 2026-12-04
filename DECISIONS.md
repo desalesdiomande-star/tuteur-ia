@@ -168,3 +168,12 @@ Constat : journal `[groq-json] rate-limit { limitType: 'requests/minute', retryA
    - Côté API, `assess` renvoie `assessment_result` **avant** de tester le mode examen, et `questions` (requête rejouée) renvoie `score` et `result`.
    - Les sources de chaque question partent aussi pendant l'épreuve.
 5. **Correction sans raison de l'erreur** : aucune raison par mauvaise option n'est générée ni enregistrée.
+
+## Partie 1 – Notation sur 20
+
+| # | Décision | Raison |
+|---|----------|--------|
+| N1 | Stockage inchangé en pourcentage : `assessments.score`, `concept_progress` (trigger non modifié), `review_schedule`, règle « < 60 % → lendemain ». Tout affichage passe par `lib/tutor/score.ts` : `formatScoreOn20` (arrondi au demi-point, virgule : 59 % → « 12/20 », 62,5 % → « 12,5/20 »), `spokenScoreOn20` et `speakScoresOn20` (« 12,5 sur 20 » à l'oral, appliqué dans `cleanSpeechText`). | Une seule fonction pour éviter les écarts d'affichage. |
+| N2 | Remplacés : résultat d'une question et note d'examen (`SessionChat`), maîtrise par matière et dernière note du planning (tableau de bord), textes de la mémoire (« moyenne 10/20 · 2 sous 12/20 »). Historique des séances et page matière : aucune note affichée, rien à changer. Un test parcourt `app/` et `lib/` et échoue si « /100 » ou « } % » réapparaît. | Non-régression. |
+| N3 | Barème : un **QCM vaut 2 points**, une **question ouverte 5 points** (somme imposée de sa grille, voir partie 4). Note d'examen = points obtenus / points prévus de **toutes** les questions (sans réponse comprises) × 20. Une question prévue mais jamais générée compte au barème moyen. Les anciennes questions gardent leur barème réel (somme de leur grille ; 2 pour un QCM). | Formule demandée. Un QCM pèse moins qu'une question rédigée (25 % de chances au hasard). |
+| N4 | Les 3 mémoires existantes, au texte en « % », sont recalculées une seule fois à leur prochaine lecture (page « Ma mémoire » ou contexte du tuteur). Une mémoire supprimée n'est jamais recréée par ce biais. | Pas de texte ancien format visible. |

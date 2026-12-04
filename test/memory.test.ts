@@ -29,8 +29,8 @@ test("memory cites the source evaluations and only observed facts", () => {
   const memory = buildConceptMemory([mcqWrong, openPartial, mcqRight])!;
   assert.equal(memory.assessmentCount, 3);
   assert.deepEqual(memory.sourceAssessmentIds, ["a3", "a2", "a1"]);
-  assert.match(memory.content, /^3 évaluations, moyenne 50 % · 2 sous 60 % · difficulté récurrente/);
-  assert.match(memory.content, /Dernière évaluation le 3 décembre 2026 : 100 %\.$/);
+  assert.match(memory.content, /^3 évaluations, moyenne 10\/20 · 2 sous 12\/20 · difficulté récurrente/);
+  assert.match(memory.content, /Dernière évaluation le 3 décembre 2026 : 20\/20\.$/);
   assert.deepEqual(memory.recurringErrors.map((item) => item.assessmentId), ["a2", "a1"]);
   assert.match(memory.recurringErrors[0]!.text, /Cite l'ATP.*0\/2.*ATP absent/);
   assert.match(memory.recurringErrors[1]!.text, /bonne réponse était « La mitochondrie » \(réponse donnée : B\)/);
@@ -43,7 +43,7 @@ test("unanswered exam question is recorded as such", () => {
     { assessmentId: "y", assessedAt: "2026-12-02T00:00:00Z", conceptScore: 70, result: null },
   ])!;
   assert.deepEqual(memory.recurringErrors.map((item) => item.text), ["Question laissée sans réponse."]);
-  assert.deepEqual(memory.acquiredPoints.map((item) => item.text), ["Évaluation réussie (70 %)."]);
+  assert.deepEqual(memory.acquiredPoints.map((item) => item.text), ["Évaluation réussie (14/20)."]);
   assert.doesNotMatch(memory.content, /récurrente/);
 });
 

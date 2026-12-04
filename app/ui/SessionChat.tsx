@@ -7,6 +7,7 @@ import { TutorMarkdown } from "@/app/ui/TutorMarkdown";
 import { useTutorSpeech } from "@/app/ui/useTutorSpeech";
 import { remainingExamQuestionIndexes } from "@/lib/tutor/exam-preparation";
 import { plural } from "@/lib/tutor/exam";
+import { formatScoreOn20 } from "@/lib/tutor/score";
 import { recognizeMcqAnswer } from "@/lib/tutor/assessment";
 import { rulesFor } from "@/lib/tutor/modes";
 import { SourceList } from "@/app/ui/SourceList";
@@ -409,7 +410,7 @@ export function SessionChat({
         {mode === "examen" && examStarted && !ended && examRemaining !== null ? <strong role="timer" className="exam-timer">{Math.floor(examRemaining / 60)}:{String(examRemaining % 60).padStart(2, "0")}</strong> : null}
         {mode !== "examen" && !ended ? <button className="button button-secondary session-end-button" type="button" disabled={busy} onClick={endSession}>{busy ? "Patiente…" : "Terminer la séance"}</button> : null}
       </div>
-      {examFinal ? <div className="notice" role="status">Score : {examFinal.score}/100 — {plural(examFinal.questionCount, "question")} ({plural(examFinal.answeredCount, "réponse donnée", "réponses données")})</div> : null}
+      {examFinal ? <div className="notice" role="status">Note : {formatScoreOn20(examFinal.score)} — {plural(examFinal.questionCount, "question")} ({plural(examFinal.answeredCount, "réponse donnée", "réponses données")})</div> : null}
 
       {notice ? <p className="session-notice" role="status">{notice}</p> : null}
       {error ? (
@@ -605,7 +606,7 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded }: {
       <VoiceDictation disabled={ended || saving || submitting} onTranscription={(text) => changeAnswer(text)} />
       {savedNotice ? <p role="status" className="form-message">{savedNotice}</p> : null}
       {error ? <p role="alert" className="form-error">{error}</p> : null}
-      {question.result ? <div className="assessment-result" role="status"><strong>Résultat : {question.result.score}/100</strong><AssessmentResultDetails result={question.result.result} /></div> : null}
+      {question.result ? <div className="assessment-result" role="status"><strong>Note : {formatScoreOn20(question.result.score)}</strong><AssessmentResultDetails result={question.result.result} /></div> : null}
       {/* Pas de sources pendant l'épreuve : elles serviraient d'indice. */}
       {ended ? <SourceList sources={question.sources} /> : null}
     </article>
@@ -655,7 +656,7 @@ function AssessmentQuestionPanel({ question, sessionId, mode, onSaved }: {
       </button>
     </li>)}</ul> : null}
     {result ? <div className="assessment-result" role="status">
-      <strong>Résultat : {result.score}/100</strong>
+      <strong>Note : {formatScoreOn20(result.score)}</strong>
       <AssessmentResultDetails result={result.result} />
     </div> : <form onSubmit={submit}>
       <label className="field"><span>Ta réponse</span><textarea value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} maxLength={4_000} rows={3} disabled={busy} /></label>

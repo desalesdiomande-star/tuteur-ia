@@ -3,7 +3,7 @@ import { AppShell } from "@/app/ui/AppShell";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 import { ReviewNowButton } from "@/app/ui/ReviewNowButton";
 import { loadMasteryBySubject, loadReviewPlan } from "@/lib/server/review-plan";
-import { formatScore } from "@/lib/tutor/memory";
+import { formatScoreOn20 } from "@/lib/tutor/score";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +57,7 @@ export default async function DashboardPage() {
             <article className="review-group" key={group.subjectId}>
               <div className="review-group-heading"><h3>{group.subjectName}</h3><ReviewNowButton subjectId={group.subjectId} conceptIds={group.concepts.map((concept) => concept.conceptId)} /></div>
               <ul>{group.concepts.map((concept) => (
-                <li key={concept.conceptId}><span>{concept.title}</span><small>{Date.parse(concept.dueAt) < todayStart ? "En retard" : "Aujourd’hui"}{concept.lastScore !== null ? ` · dernier score ${formatScore(concept.lastScore)} %` : ""}</small></li>
+                <li key={concept.conceptId}><span>{concept.title}</span><small>{Date.parse(concept.dueAt) < todayStart ? "En retard" : "Aujourd’hui"}{concept.lastScore !== null ? ` · dernière note ${formatScoreOn20(concept.lastScore)}` : ""}</small></li>
               ))}</ul>
             </article>
           ))}</div>
@@ -81,7 +81,7 @@ export default async function DashboardPage() {
             <li key={subject.subjectId}>
               <Link href={`/subjects/${subject.subjectId}`}>{subject.name}</Link>
               <div className="mastery-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={subject.mastery} aria-label={`Maîtrise ${subject.name}`}><span style={{ width: `${subject.mastery}%` }} /></div>
-              <strong>{formatScore(subject.mastery)} %</strong>
+              <strong>{formatScoreOn20(subject.mastery)}</strong>
               <small>{subject.evaluatedConcepts} {subject.evaluatedConcepts > 1 ? "concepts évalués" : "concept évalué"}</small>
             </li>
           ))}</ul>

@@ -6,6 +6,8 @@
  * - aucun niveau, trait ou jugement n'est inventé : seulement des faits observés (scores, critères, QCM).
  * Aucun appel à Groq : coût de quota nul, recalcul seulement si l'ensemble des évaluations change.
  */
+import { PASS_MARK_ON_20, formatScoreOn20 } from "./score.ts";
+
 export const MIN_EVALUATIONS_FOR_MEMORY = 2;
 export const FAILURE_THRESHOLD = 60;
 const MAX_ITEMS = 6;
@@ -64,8 +66,8 @@ function observations(evaluation: MemoryEvaluation): { errors: string[]; acquire
   }
   // Résultat sans détail exploitable : on s'en tient au score réellement attribué.
   return evaluation.conceptScore < FAILURE_THRESHOLD
-    ? { errors: [`Évaluation sous le seuil (${Math.round(evaluation.conceptScore)} %).`], acquired: [] }
-    : { errors: [], acquired: [`Évaluation réussie (${Math.round(evaluation.conceptScore)} %).`] };
+    ? { errors: [`Évaluation sous le seuil (${formatScoreOn20(evaluation.conceptScore)}).`], acquired: [] }
+    : { errors: [], acquired: [`Évaluation réussie (${formatScoreOn20(evaluation.conceptScore)}).`] };
 }
 
 function collect(evaluations: MemoryEvaluation[], pick: "errors" | "acquired") {
@@ -81,10 +83,6 @@ function collect(evaluations: MemoryEvaluation[], pick: "errors" | "acquired") {
   return items.slice(0, MAX_ITEMS);
 }
 
-export function formatScore(value: number) {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(".", ",");
-}
-
 /** Construit la mémoire d'un concept, ou null s'il a moins de deux évaluations notées. */
 export function buildConceptMemory(evaluations: MemoryEvaluation[]): ConceptMemory | null {
   const unique = [...new Map(evaluations.map((evaluation) => [evaluation.assessmentId, evaluation])).values()];
@@ -98,11 +96,11 @@ export function buildConceptMemory(evaluations: MemoryEvaluation[]): ConceptMemo
   const last = sorted[0]!;
   const lastDate = new Date(last.assessedAt).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const parts = [
-    `${sorted.length} évaluations, moyenne ${formatScore(average)} %`,
-    failures ? `${failures} sous ${FAILURE_THRESHOLD} %` : `aucune sous ${FAILURE_THRESHOLD} %`,
+    `${sorted.length} évaluations, moyenne ${formatScoreOn20(average)}`,
+    failures ? `${failures} sous ${PASS_MARK_ON_20}` : `aucune sous ${PASS_MARK_ON_20}`,
   ];
   if (recentFailures >= 2) parts.push("difficulté récurrente sur les 3 dernières évaluations");
-  const content = `${parts.join(" · ")}. Dernière évaluation le ${lastDate} : ${formatScore(scores[0]!)} %.`;
+  const content = `${parts.join(" · ")}. Dernière évaluation le ${lastDate} : ${formatScoreOn20(scores[0]!)}.`;
   return {
     content,
     recurringErrors: collect(sorted, "errors"),

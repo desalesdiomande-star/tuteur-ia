@@ -5,6 +5,7 @@ import { AppShell } from "@/app/ui/AppShell";
 import { SubmitButton } from "@/app/ui/SubmitButton";
 import { deleteMemory } from "@/app/actions/memories";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
+import { refreshStaleMemories } from "@/lib/server/pedagogical-memory";
 import { MIN_EVALUATIONS_FOR_MEMORY, type MemoryItem } from "@/lib/tutor/memory";
 
 export const dynamic = "force-dynamic";
@@ -16,13 +17,16 @@ export default async function SubjectMemoryPage({ params }: { params: Promise<{ 
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const { supabase, userId } = await getAuthenticatedClient();
-  const [{ data: subject, error: subjectError }, { data: memories, error: memoriesError }] = await Promise.all([
+  const loadMemories = () => supabase.from("pedagogical_memories")
+    .select("id,concept_id,content,recurring_errors,acquired_points,assessment_count,updated_at")
+    .eq("user_id", userId).eq("subject_id", id).eq("memory_type", "concept")
+    .order("updated_at", { ascending: false });
+  const [{ data: subject, error: subjectError }, firstLoad] = await Promise.all([
     supabase.from("subjects").select("id,name").eq("id", id).eq("user_id", userId).maybeSingle(),
-    supabase.from("pedagogical_memories")
-      .select("id,concept_id,content,recurring_errors,acquired_points,assessment_count,updated_at")
-      .eq("user_id", userId).eq("subject_id", id).eq("memory_type", "concept")
-      .order("updated_at", { ascending: false }),
+    loadMemories(),
   ]);
+  // Mémoires enregistrées avant l'affichage sur 20 : recalculées une fois au nouveau format.
+  const { data: memories, error: memoriesError } = await refreshStaleMemories(supabase, userId, firstLoad.data ?? []) ? await loadMemories() : firstLoad;
   if (subjectError) return <AppShell><div className="notice notice-error" role="alert">La matière n’a pas pu être chargée.</div></AppShell>;
   if (!subject) notFound();
   const conceptIds = (memories ?? []).map((memory) => memory.concept_id).filter((value): value is string => Boolean(value));
