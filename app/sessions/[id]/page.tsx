@@ -5,6 +5,7 @@ import { AppShell } from "@/app/ui/AppShell";
 import { MODE_RULES, isTutorMode } from "@/lib/tutor/modes";
 import { SessionChat, type SessionChatMessage } from "@/app/ui/SessionChat";
 import { redactMessagesForSession } from "@/lib/tutor/correction";
+import { EditSessionDialog } from "@/app/ui/SessionDialogs";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 import { finalizeExam } from "@/lib/server/exam-finalize";
 import { isPastDeadline } from "@/lib/tutor/exam";
@@ -18,7 +19,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   if (!z.uuid().safeParse(id).success) notFound();
   const { supabase, userId } = await getAuthenticatedClient();
   const loadSession = () => supabase.from("review_sessions")
-    .select("id,subject_id,mode,status,started_at,created_at,ended_at,deadline,mode_settings")
+    .select("id,title,subject_id,mode,status,started_at,created_at,ended_at,deadline,mode_settings")
     .eq("id", id)
     .eq("user_id", userId)
     .maybeSingle();
@@ -72,8 +73,11 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     <AppShell>
       <div className="breadcrumb"><Link href="/sessions">Mes séances</Link><span>/</span><span>{subject?.name ?? "Séance"}</span></div>
       <div className="session-page-heading">
-        <div><p className="eyebrow">{subject?.name ?? "MATIÈRE"}</p><h1>{modeLabel(session.mode)}</h1><p className="page-intro">{session.mode === "examen" && !session.started_at ? "Préparation créée le" : "Séance commencée le"} {new Date(session.started_at ?? session.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</p></div>
-        <Link className="text-link" href={subject ? `/subjects/${subject.id}` : "/subjects"}>Voir la matière <span aria-hidden="true">↗</span></Link>
+        <div><p className="eyebrow">{subject?.name ?? "MATIÈRE"}</p><h1>{session.title || modeLabel(session.mode)}</h1><p className="page-intro">{session.title ? modeLabel(session.mode) + " · " : ""}{session.mode === "examen" && !session.started_at ? "Préparation créée le" : "Séance commencée le"} {new Date(session.started_at ?? session.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</p></div>
+        <div className="section-actions">
+          <EditSessionDialog sessionId={session.id} title={session.title} />
+          <Link className="text-link" href={subject ? `/subjects/${subject.id}` : "/subjects"}>Voir la matière <span aria-hidden="true">↗</span></Link>
+        </div>
       </div>
       {messagesError ? <div className="notice notice-error" role="alert">L’historique de cette séance n’a pas pu être chargé.</div>
         : <SessionChat key={session.id} sessionId={session.id} mode={session.mode} modeSettings={session.mode_settings} examStartedAt={session.started_at} examDeadline={session.deadline} serverNow={new Date().toISOString()} initialExamFinal={initialExamFinal} initialMessages={messages} initiallyEnded={session.status !== "active"} />}

@@ -123,3 +123,31 @@ Cocher chaque ligne ; noter tout écart avec l'heure, la page et le message affi
 | 7.6 | Récapitulatif | N°, type, ta réponse, bonne réponse, note sur 20 par question ; « Sans réponse » pour les questions vides ; pastilles colorées juste / partiel / faux / sans réponse |
 | 7.7 | Examen terminé | Le bouton « Rendre l'examen » n'apparaît plus |
 | 7.8 | Démarrer un examen court, fermer l'onglet, rouvrir la séance après l'échéance | L'examen est clôturé et corrigé côté serveur à l'ouverture, sans clic |
+
+## 8. Notation en points
+
+| # | Action | Résultat attendu |
+|---|--------|------------------|
+| 8.1 | Préparer un examen de 4 questions | Chaque question affiche son barème (« 3 points », « 7 points »…) ; la somme des barèmes vaut 20 |
+| 8.2 | Rendre l'examen | Chaque question affiche « Points : x/barème » (ex. 4/5, jamais 4/20) ; le récapitulatif montre « Points obtenus », « Barème » et la ligne « Note finale (somme des points obtenus) » |
+| 8.3 | Comparer la note finale et le récapitulatif | Note finale = somme exacte des points obtenus (ex. 4 + 3 + 2 + 5 = 14/20), jamais une moyenne |
+| 8.4 | Laisser une question sans réponse | 0 point pour cette question, « Sans réponse » au récapitulatif |
+| 8.5 | Démarrer avec une partie seulement des questions prêtes | Barème des QCM rééquilibré à 20 points ; si c'est impossible, message expliquant que le barème ne vaut pas 20 et l'examen n'est pas validé |
+| 8.6 | Nouvelle séance en mode Examen : saisir 25 questions | Refusé : 20 questions maximum (barème total de 20 points) |
+| 8.7 | Quiz : répondre à un QCM puis à une question ouverte | « Points : 2/2 » ou « 0/2 » pour le QCM ; points sur 5 pour la question ouverte |
+
+## 9. Fenêtres modales et confirmation
+
+| # | Action | Résultat attendu |
+|---|--------|------------------|
+| 9.1 | Pages Matières, matière, Séances, séance | Aucun formulaire affiché en permanence, seulement des boutons « Ajouter… » ou « Modifier… » |
+| 9.2 | « Ajouter une matière », remplir, « Enregistrer » | Fenêtre fermée, message « Matière créée. », liste actualisée |
+| 9.3 | « Ajouter un chapitre » puis « Nouvelle séance » (titre facultatif) | Même comportement ; la séance créée s'ouvre |
+| 9.4 | « Modifier la matière », changer le nom, « Enregistrer les modifications » | Seconde fenêtre « Confirmer les modifications ? » ; rien n'est encore enregistré (recharger un autre onglet : ancien nom) |
+| 9.5 | Dans la confirmation, « Annuler » | Retour au formulaire avec la saisie ; aucune donnée modifiée |
+| 9.6 | « Confirmer » | Enregistrement, message de succès, fenêtres fermées, nom à jour |
+| 9.7 | Même parcours pour « Modifier » un chapitre et « Modifier la séance » (titre) | Identique ; vider le titre d'une séance revient au nom du mode |
+| 9.8 | Couper le réseau puis confirmer une modification | Erreur explicite, formulaire toujours ouvert avec la saisie |
+| 9.9 | Touche Échap, bouton de fermeture, fond assombri | La fenêtre se ferme par Échap ou par son bouton ; fond assombri derrière |
+| 9.10 | Ordinateur ≥ 1280 px | Grilles des pages inchangées (liste + colonne de droite) |
+| 9.11 | Téléphone ≤ 430 px | Fenêtre en panneau ancré en bas, champs empilés, boutons pleine largeur, rien ne déborde |

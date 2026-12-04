@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AppShell } from "@/app/ui/AppShell";
-import { SubjectForm } from "@/app/ui/SubjectForms";
+import { AddSubjectDialog } from "@/app/ui/SubjectForms";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 
 export const dynamic = "force-dynamic";
@@ -31,13 +31,14 @@ export default async function SubjectsPage() {
             <div className="empty-card">
               <span className="empty-icon">▤</span><h2>Votre espace est encore vierge.</h2>
               <p>Créez votre première matière pour commencer à organiser vos cours.</p>
+              <AddSubjectDialog />
             </div>
           ) : null}
         </section>
         <aside className="form-card">
           <p className="eyebrow">NOUVEAU DÉPART</p><h2>Ajouter une matière</h2>
           <p className="form-card-copy">Commencez par créer un espace pour une matière que vous étudiez.</p>
-          <SubjectForm />
+          <AddSubjectDialog />
         </aside>
       </div>
     </AppShell>

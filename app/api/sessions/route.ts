@@ -16,6 +16,8 @@ const inputSchema = z.object({
   durationMinutes: z.number().int().min(1).max(240).optional(),
   /** Concepts imposés (séance ciblée lancée depuis « À réviser aujourd'hui »). */
   conceptIds: z.array(z.uuid()).min(1).max(20).optional(),
+  /** Titre facultatif de la séance. */
+  title: z.string().trim().max(120).optional(),
 });
 
 export async function POST(request: Request) {
@@ -61,6 +63,7 @@ export async function POST(request: Request) {
     subject_id: subject.id,
     mode: input.data.mode,
     status: "active",
+    title: input.data.title || null,
     mode_settings: modeSettings,
     ...(input.data.mode === "examen" ? { started_at: null, deadline: null } : {}),
   }).select("id").single();
