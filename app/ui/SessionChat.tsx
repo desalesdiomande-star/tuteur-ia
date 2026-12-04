@@ -7,7 +7,7 @@ import { TutorMarkdown } from "@/app/ui/TutorMarkdown";
 import { useTutorSpeech } from "@/app/ui/useTutorSpeech";
 import { remainingExamQuestionIndexes } from "@/lib/tutor/exam-preparation";
 import { plural } from "@/lib/tutor/exam";
-import { formatScoreOn20 } from "@/lib/tutor/score";
+import { formatFrenchNumber, formatScoreOn20 } from "@/lib/tutor/score";
 import { recognizeMcqAnswer } from "@/lib/tutor/assessment";
 import { rulesFor } from "@/lib/tutor/modes";
 import { SourceList } from "@/app/ui/SourceList";
@@ -613,9 +613,8 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded }: {
       <VoiceDictation disabled={ended || saving || submitting} onTranscription={(text) => changeAnswer(text)} />
       {savedNotice ? <p role="status" className="form-message">{savedNotice}</p> : null}
       {error ? <p role="alert" className="form-error">{error}</p> : null}
-      {question.result ? <div className="assessment-result" role="status"><strong>Note : {formatScoreOn20(question.result.score)}</strong><AssessmentResultDetails result={question.result.result} /></div> : null}
-      {/* Pas de sources pendant l'épreuve : elles serviraient d'indice. */}
-      {ended ? <SourceList sources={question.sources} /> : null}
+      {/* Pendant l'épreuve : ni note, ni correction, ni source. Tout arrive après « Rendre l'examen ». */}
+      {ended && question.result ? <div className="assessment-result" role="status"><strong>Note : {formatScoreOn20(question.result.score)}</strong><AssessmentResultDetails result={question.result.result} /></div> : null}
     </article>
     <div className="exam-navigation">
       <button type="button" className="button button-secondary" disabled={activeIndex === 0 || saving || submitting || ended} onClick={() => void moveTo(activeIndex - 1)}>Précédent</button>
@@ -647,7 +646,7 @@ function AssessmentQuestionPanel({ question, sessionId, mode, onSaved }: {
       });
       const data = await response.json().catch(() => null) as { error?: string; score?: number; result?: Record<string, unknown>; status?: string } | null;
       if (!response.ok) throw new Error(data?.error ?? "La réponse n'a pas pu être évaluée. Réessaie.");
-      if (data?.status === "saved_for_exam") { setError("Réponse enregistrée. La correction sera disponible à la fin de l'examen."); onSaved(); }
+      if (data?.status === "saved_for_exam") { setError("Réponse enregistrée."); onSaved(); }
       else if (typeof data?.score === "number" && data.result) {
         setResult({ score: data.score, result: data.result });
         onSaved();
@@ -670,20 +669,35 @@ function AssessmentQuestionPanel({ question, sessionId, mode, onSaved }: {
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <button className="button button-primary" type="submit" disabled={busy || !answer.trim()}>{busy ? "Correction…" : mode === "examen" ? "Enregistrer ma réponse" : "Répondre"}</button>
     </form>}
-    <SourceList sources={question.sources} />
   </div>;
 }
 
 function AssessmentResultDetails({ result }: { result: Record<string, unknown> }) {
   const details = Array.isArray(result.criteria) ? result.criteria as { description: string; points: number; maxPoints: number; justification: string; evidence: string }[] : [];
+  const sources = Array.isArray(result.sources) ? result.sources : [];
+  const selected = typeof result.selected === "string" ? result.selected : null;
+  const correctOption = typeof result.correctOption === "string" ? result.correctOption : null;
+  const isCorrect = selected !== null && selected === correctOption;
+  // Anciennes corrections : pas de raison par option enregistrée.
+  const selectedReason = typeof result.selectedReason === "string" ? result.selectedReason
+    : selected && !isCorrect ? "Cette option ne correspond pas à ce que dit le cours sur ce point." : null;
+  const selectedText = typeof result.selectedText === "string" ? result.selectedText : null;
   return <div className="assessment-result-details">
-    {typeof result.correctOption === "string" ? <p><strong>Bonne réponse : {result.correctOption}</strong>{typeof result.correctText === "string" ? " — " + result.correctText : ""}</p> : null}
-    {typeof result.explanation === "string" ? <p>{result.explanation}</p> : null}
+    {selected ? <p className={isCorrect ? "result-line result-correct" : "result-line result-wrong"}>
+      <strong>Ta réponse : {selected}{selectedText ? " — " + selectedText : ""}</strong>
+      <span>{isCorrect ? "C’est juste." : "C’est faux" + (selectedReason ? " : " + selectedReason : ".")}</span>
+    </p> : null}
+    {result.ambiguous === true ? <p className="result-line result-wrong"><strong>Réponse non reconnue</strong><span>Plusieurs options ou aucune lettre : 0 point.</span></p> : null}
+    {result.unanswered === true ? <p className="result-line result-wrong"><strong>Question sans réponse</strong><span>0 point.</span></p> : null}
+    {correctOption ? <p className="result-line">
+      <strong>Bonne réponse : {correctOption}{typeof result.correctText === "string" ? " — " + result.correctText : ""}</strong>
+      {typeof result.explanation === "string" ? <span>{result.explanation}</span> : null}
+    </p> : null}
     {details.map((criterion, index) => <section key={index}>
-      <h4>{criterion.description} · {criterion.points}/{criterion.maxPoints}</h4>
+      <h4>{criterion.description} · {formatFrenchNumber(criterion.points)}/{plural(criterion.maxPoints, "point")}</h4>
       <p>{criterion.justification}</p>
       {criterion.evidence ? <blockquote>« {criterion.evidence} »</blockquote> : null}
     </section>)}
-    {result.unanswered === true ? <p>Question sans réponse : 0 point.</p> : null}
+    <SourceList sources={sources} />
   </div>;
 }

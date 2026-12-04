@@ -8,6 +8,7 @@ import { GroqJsonError, GROQ_MAX_COMPLETION_TOKENS, generateGroqJson } from "@/l
 import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
 import type { GeneratedQuestion } from "@/lib/tutor/assessment";
 import { plural } from "@/lib/tutor/exam";
+import { isExamInProgress, redactQuestionForExam } from "@/lib/tutor/correction";
 import { buildPlan, fallbackConcepts, nextConcept, weaknessWeight, type PlanConcept, type PlanSlot } from "@/lib/tutor/question-plan";
 import { RECENT_DAYS, normalizeQuestionText, questionHash } from "@/lib/server/question-guard";
 import { generateDistinctQuestion, type GenerationOutcome } from "@/lib/server/question-generation-core";
@@ -23,12 +24,13 @@ const inputSchema = z.object({ clientAssessmentId: z.uuid() });
 const idSchema = z.uuid();
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-function publicQuestionFor(assessmentId: string, clientAssessmentId: string, question: GeneratedQuestion, sources: unknown[], conceptTitles: Map<string, string>) {
+function publicQuestionFor(assessmentId: string, clientAssessmentId: string, question: GeneratedQuestion, conceptTitles: Map<string, string>) {
   return {
     assessmentId, clientAssessmentId,
     type: question.type, prompt: question.prompt,
     ...(question.type === "mcq" ? { options: question.options } : {}),
-    sources,
+    // Sources jamais envoyées avec la question (elles serviraient d'indice) : elles arrivent avec la correction.
+    sources: [] as unknown[],
     concepts: question.conceptIds.map((id) => conceptTitles.get(id)).filter((title): title is string => Boolean(title)),
   };
 }
@@ -83,14 +85,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .eq("session_id", session.id).eq("user_id", userId.data)
       .eq("client_message_id", input.data.clientAssessmentId).maybeSingle();
     if (savedQuestion?.assessment_question) {
-      return NextResponse.json({ assessmentId: prior.id, score: prior.score, result: prior.assessment_result, question: savedQuestion.assessment_question }, { headers: { "Cache-Control": "no-store" } });
+      // Examen en cours : la question seule, jamais sa note ni sa correction.
+      const visible = isExamInProgress(session)
+        ? { assessmentId: prior.id, question: redactQuestionForExam(savedQuestion.assessment_question as Record<string, unknown>) }
+        : { assessmentId: prior.id, score: prior.score, result: prior.assessment_result, question: savedQuestion.assessment_question };
+      return NextResponse.json(visible, { headers: { "Cache-Control": "no-store" } });
     }
     let stored: GeneratedQuestion & { sources: unknown[] };
     try { stored = decryptAssessmentPayload(prior.question_payload); }
     catch { return apiError("recover", "La question enregistrée est illisible côté serveur.", 500); }
     const { data: conceptRows } = await supabase.from("concepts").select("id,title").eq("user_id", userId.data).in("id", stored.conceptIds);
     const titles = new Map((conceptRows ?? []).map((concept) => [concept.id, concept.title]));
-    const recovered = publicQuestionFor(prior.id, input.data.clientAssessmentId, stored, stored.sources, titles);
+    const recovered = publicQuestionFor(prior.id, input.data.clientAssessmentId, stored, titles);
     if (!await saveQuestionMessage(supabase, userId.data, session.id, input.data.clientAssessmentId, recovered)) {
       return apiError("recover", "La question existe mais n’a pas pu être affichée. Réessaie.", 500);
     }
@@ -236,7 +242,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   if (insertError || !assessment) return apiError("save", "La question n’a pas pu être enregistrée. Réessaie avec le même identifiant.", 500);
   const titles = new Map(concepts.map((concept) => [concept.id, concept.title]));
-  const publicQuestion = publicQuestionFor(assessment.id, input.data.clientAssessmentId, question, sources, titles);
+  const publicQuestion = publicQuestionFor(assessment.id, input.data.clientAssessmentId, question, titles);
   if (!await saveQuestionMessage(supabase, userId.data, session.id, input.data.clientAssessmentId, publicQuestion)) {
     return apiError("save", "La question est enregistrée, mais son affichage a échoué. Réessaie avec le même identifiant.", 500);
   }

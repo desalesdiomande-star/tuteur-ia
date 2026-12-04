@@ -9,6 +9,7 @@ import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/a
 import { refreshConceptMemories } from "@/lib/server/pedagogical-memory";
 import { recognizeMcqAnswer, type GeneratedQuestion } from "@/lib/tutor/assessment";
 import { isPastDeadline } from "@/lib/tutor/exam";
+import { AMBIGUOUS_MCQ_MESSAGE, mcqResult, mcqScore } from "@/lib/tutor/correction";
 
 export const maxDuration = 90;
 const inputSchema = z.object({ clientAssessmentId: z.uuid(), answer: z.string().trim().max(4_000) });
@@ -48,13 +49,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try { question = decryptAssessmentPayload(assessment.question_payload); }
   catch { return fail("Les données privées de la question sont illisibles côté serveur.", 500); }
 
-  if (assessment.assessment_result) {
-    await supabase.from("assessment_concepts").upsert(question.conceptIds.map((conceptId) => ({
-      user_id: userId.data, assessment_id: assessment.id, concept_id: conceptId, score: assessment.score,
-    })), { onConflict: "assessment_id,concept_id" });
-    return NextResponse.json({ result: assessment.assessment_result, score: assessment.score }, { headers: { "Cache-Control": "no-store" } });
-  }
   if (session.mode === "examen") {
+    if (assessment.assessment_result) return NextResponse.json({ status: "saved_for_exam" }, { headers: { "Cache-Control": "no-store" } });
     const { error } = await supabase.from("assessments").update({ answer: input.data.answer || null })
       .eq("id", assessment.id).eq("user_id", userId.data).is("assessment_result", null);
     if (error) return fail("La réponse n’a pas été enregistrée. Réessaie avec le même identifiant.", 500);
@@ -67,7 +63,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       assessment_question: { ...(questionMessage.assessment_question as Record<string, unknown>), answer: input.data.answer },
     }).eq("id", questionMessage.id).eq("user_id", userId.data);
     if (messageError) return fail("La réponse est enregistrée, mais la vue de la question n’a pas pu être actualisée.", 500);
+    // Pendant l'épreuve : ni note, ni bonne réponse, ni explication, ni source.
     return NextResponse.json({ status: "saved_for_exam" }, { headers: { "Cache-Control": "no-store" } });
+  }
+  if (assessment.assessment_result) {
+    await supabase.from("assessment_concepts").upsert(question.conceptIds.map((conceptId) => ({
+      user_id: userId.data, assessment_id: assessment.id, concept_id: conceptId, score: assessment.score,
+    })), { onConflict: "assessment_id,concept_id" });
+    return NextResponse.json({ result: assessment.assessment_result, score: assessment.score }, { headers: { "Cache-Control": "no-store" } });
   }
   if (!input.data.answer) return fail("Ta réponse est vide.", 400);
 
@@ -75,13 +78,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   let result: Record<string, unknown>;
   if (question.type === "mcq") {
     const selected = recognizeMcqAnswer(input.data.answer, question.options);
-    if (!selected) return fail("Ta réponse est ambiguë. Indique A, B, C ou D, ou recopie exactement une option.", 422);
-    score = selected === question.correctOption ? 100 : 0;
-    result = {
-      type: "mcq", selected, correctOption: question.correctOption,
-      correctText: question.options[question.correctOption], explanation: question.explanation,
-      sources: question.sources,
-    };
+    if (!selected) return fail(AMBIGUOUS_MCQ_MESSAGE, 422, "ambiguous");
+    const corrected = mcqResult(question, selected);
+    score = mcqScore(corrected);
+    result = corrected;
   } else {
     try {
       const graded = await gradeOpen(question, input.data.answer, userId.data);

@@ -563,6 +563,9 @@ body { background: var(--paper); color: var(--ink); }
 .assessment-result-details { display: grid; gap: 8px; }
 .assessment-result-details section h4 { margin: 0 0 3px; }
 .assessment-result-details p { margin: 0; white-space: normal; }
+.assessment-result-details .result-line { display: grid; gap: 2px; padding-left: 9px; border-left: 3px solid #c9d3cd; }
+.assessment-result-details .result-correct { border-left-color: #2f8f55; }
+.assessment-result-details .result-wrong { border-left-color: #c2410c; }
 .assessment-result-details blockquote { margin: 4px 0 0; padding: 5px 9px; border-left: 3px solid #9cc0a6; color: #4f5d55; }
 
 @media (max-width: 650px) {

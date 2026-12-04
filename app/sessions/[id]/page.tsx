@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AppShell } from "@/app/ui/AppShell";
 import { MODE_RULES, isTutorMode } from "@/lib/tutor/modes";
 import { SessionChat, type SessionChatMessage } from "@/app/ui/SessionChat";
+import { redactMessagesForSession } from "@/lib/tutor/correction";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     : null;
   const assessmentByClientId = new Map((assessments ?? []).map((assessment) => [assessment.client_assessment_id, assessment]));
 
-  const messages: SessionChatMessage[] = (rows ?? []).flatMap((row) => {
+  const allMessages: SessionChatMessage[] = (rows ?? []).flatMap((row) => {
     const role = z.enum(["user", "assistant"]).safeParse(row.role);
     const sources = z.array(z.unknown()).safeParse(row.sources);
     if (!role.success || !sources.success) return [];
@@ -55,6 +56,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         : row.assessment_question,
     }];
   });
+  // Examen en cours : aucune note, correction ni source n'est envoyée au navigateur.
+  const messages = redactMessagesForSession(allMessages, session);
 
   return (
     <AppShell>
