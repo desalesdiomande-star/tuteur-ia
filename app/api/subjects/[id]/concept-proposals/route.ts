@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { queryWorkspace, AnythingLLMThreadError, userFacingThreadError } from "@/lib/anythingllm/threads";
+import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
 import { createClient } from "@/lib/supabase/server";
 import { consumeAssessmentAttempt } from "@/lib/server/rate-limit";
 import { GROQ_MAX_COMPLETION_TOKENS, compactPassages, generateGroqJson, GroqJsonError } from "@/lib/server/groq-json";
-import { groqErrorResponse } from "@/lib/server/api-error";
 
 export const maxDuration = 150;
 const proposalsSchema = z.object({
@@ -20,23 +20,23 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const { data: claims, error: authError } = await supabase.auth.getClaims();
   const userId = z.uuid().safeParse(claims?.claims?.sub);
   const subjectId = z.uuid().safeParse((await params).id);
-  if (authError || !userId.success) return NextResponse.json({ error: "Authentification requise." }, { status: 401 });
-  if (!subjectId.success) return NextResponse.json({ error: "Matière invalide." }, { status: 400 });
+  if (authError || !userId.success) return apiError("auth", "Authentification requise.", 401);
+  if (!subjectId.success) return apiError("validation", "Matière invalide.", 400);
   const limit = consumeAssessmentAttempt(userId.data);
-  if (!limit.allowed) return NextResponse.json({ error: "Trop de propositions demandées. Réessaie dans une minute." }, { status: 429 });
+  if (!limit.allowed) return localRateLimitError("rate-limit", "Trop de propositions demandées. Réessaie dans une minute.", limit.retryAfterSeconds);
   const { data: subject } = await supabase.from("subjects").select("anythingllm_workspace_slug")
     .eq("id", subjectId.data).eq("user_id", userId.data).maybeSingle();
-  if (!subject) return NextResponse.json({ error: "Matière introuvable." }, { status: 404 });
-  if (!subject.anythingllm_workspace_slug) return NextResponse.json({ error: "Aucun espace documentaire n’est associé à cette matière." }, { status: 409 });
+  if (!subject) return apiError("not-found", "Matière introuvable.", 404);
+  if (!subject.anythingllm_workspace_slug) return apiError("state", "Aucun espace documentaire n’est associé à cette matière.", 409);
   const { data: readyDocuments } = await supabase.from("documents").select("id,file_name")
     .eq("subject_id", subjectId.data).eq("user_id", userId.data).eq("status", "ready");
-  if (!readyDocuments?.length) return NextResponse.json({ error: "Aucun document traité n’est disponible pour proposer des concepts." }, { status: 409 });
+  if (!readyDocuments?.length) return apiError("state", "Aucun document traité n’est disponible pour proposer des concepts.", 409);
   try {
     const retrieved = await queryWorkspace(
       subject.anythingllm_workspace_slug,
       "Récupère les passages les plus utiles pour identifier les notions importantes de ces documents de cours. Utilise uniquement le contenu des documents.",
     );
-    if (!retrieved.sources.length) return NextResponse.json({ error: "Aucun passage pertinent n’a été retrouvé dans les documents." }, { status: 422 });
+    if (!retrieved.sources.length) return apiError("retrieval", "Aucun passage pertinent n’a été retrouvé dans les documents.", 422);
     const actualSourceTitles = [...new Set(retrieved.sources.slice(0, 4).flatMap((source) => {
       if (!source || typeof source !== "object") return [];
       const title = (source as Record<string, unknown>).title;
@@ -77,8 +77,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     if (error instanceof AnythingLLMThreadError) {
       console.error("[concept-proposals] AnythingLLM retrieval failure", { step: error.step, status: error.status ?? "unknown" });
       const status = error.status === 429 ? 429 : error.kind === "network" ? 504 : error.status && error.status >= 500 ? 503 : 502;
-      return NextResponse.json({ error: userFacingThreadError(error) }, { status });
+      return apiError("retrieval", userFacingThreadError(error), status);
     }
-    return NextResponse.json({ error: "La recherche ou la génération de concepts est indisponible. Réessaie." }, { status: 502 });
+    return apiError("upstream", "La recherche ou la génération de concepts est indisponible. Réessaie.", 502);
   }
 }

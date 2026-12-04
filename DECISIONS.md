@@ -113,5 +113,16 @@ Règle : en cas d'information manquante, l'option la plus sûre et la plus simpl
 | P5-4 | Responsive : les nouvelles sections ont leurs points de rupture (640/700/760 px). Les pages existantes en avaient déjà ; à vérifier sur un vrai téléphone (RECETTE). | — |
 | P5-5 | Durabilité vérifiée dans le code : messages, questions, réponses d'examen (sauvegardées 500 ms après la saisie), notes, mémoire et planning sont en base. `localStorage` ne contient que la préférence de lecture automatique de la voix. | Rien de critique côté client. |
 
+## Phase 6 – Sécurité et qualité
+
+| # | Décision / constat | Raison |
+|---|--------------------|--------|
+| P6-1 | Vérifié via le MCP : les 14 tables ont la RLS active, 4 politiques propriétaire et aucun droit `anon`. `concept_progress` et `review_schedule` sont en lecture seule pour `authenticated` (écrites par trigger). Advisors sécurité : seul reste « Leaked password protection disabled », à activer dans la console (A_FAIRE_MANUELLEMENT). Advisors performance : 15 index « inutilisés » de niveau INFO, conservés (index de clés étrangères, volume de données encore faible). | — |
+| P6-2 | Toutes les routes renvoient `{ step, message, error }` (`error` gardé pour compatibilité avec le client). Pour les erreurs sans étape précise, l'étape est déduite du code HTTP (`stepForStatus`). Les 429 portent `retryAfterSeconds`, `limitType` et `Retry-After`. | Erreurs JSON claires partout. |
+| P6-3 | Limitation par utilisateur ajoutée à `end`, `resume`, `start-exam`, `finalize-exam`, `signed-url` et `voice-consent` (`consumeRouteAttempt`). Les 15 routes valident toutes leurs entrées avec Zod. Les 5 appels externes (AnythingLLM ×2, Groq JSON, Whisper, Gemini) ont un `AbortSignal.timeout`. | Exigences du CLAUDE.md. |
+| P6-4 | Recherche de secrets dans `.next/static` après le build (comptes seulement) : aucun nom de variable serveur, aucune valeur `gsk_`/`AIza`/URL Railway. La seule occurrence de `sb_secret_` est le test de format de clé de `supabase-js`, sans valeur. Aucun fichier `.env*` sensible n'est suivi par Git. | — |
+| P6-5 | `SecureContextBanner` (dans l'AppShell) avertit quand `window.isSecureContext` est faux (ex. http://192.168.x.x). Lecture via `useSyncExternalStore`, donc pas de différence d'hydratation. | Le micro et `crypto.subtle` exigent un contexte sécurisé. |
+| P6-6 | Nettoyage : plus aucun `console.log/info/debug` (seuls des `console.error` sans données sensibles restent), dossier parasite `projet_mtn/projet_mtn/.next` supprimé. `.env.example` est complet et commenté, et suivi par Git grâce à `!.env.example` dans `.gitignore`. | — |
+
 ## Décisions des phases suivantes
 (complétées au fil de l'eau)

@@ -28,3 +28,19 @@ export function groqErrorResponse(step: string, error: GroqJsonError) {
 export function localRateLimitError(step: string, message: string, retryAfterSeconds: number) {
   return apiError(step, message, 429, { retryAfterSeconds, limitType: "local" });
 }
+
+/** Étape par défaut déduite du code HTTP, pour les erreurs sans étape plus précise. */
+export function stepForStatus(status: number) {
+  switch (status) {
+    case 400: return "validation";
+    case 401: return "auth";
+    case 403: return "forbidden";
+    case 404: return "not-found";
+    case 409: return "state";
+    case 413: return "validation";
+    case 422: return "retrieval";
+    case 429: return "rate-limit";
+    case 502: case 503: case 504: return "upstream";
+    default: return "server";
+  }
+}

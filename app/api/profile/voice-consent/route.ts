@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { localRateLimitError, stepForStatus } from "@/lib/server/api-error";
+import { consumeRouteAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
 const userIdSchema = z.uuid();
 
 function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ step: stepForStatus(status), message, error: message }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 async function authenticatedClient() {
@@ -13,6 +15,8 @@ async function authenticatedClient() {
   const { data, error } = await supabase.auth.getClaims();
   const userId = userIdSchema.safeParse(data?.claims?.sub);
   if (error || !userId.success) return { error: jsonError("Authentification requise.", 401) };
+  const routeLimit = consumeRouteAttempt("voice-consent", userId.data);
+  if (!routeLimit.allowed) return { error: localRateLimitError("rate-limit", "Trop de requêtes en peu de temps. Réessaie dans un instant.", routeLimit.retryAfterSeconds) };
   return { supabase, userId: userId.data };
 }
 

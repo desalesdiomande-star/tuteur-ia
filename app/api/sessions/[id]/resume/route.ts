@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stepForStatus, localRateLimitError } from "@/lib/server/api-error";
 import { AnythingLLMThreadError, userFacingThreadError } from "@/lib/anythingllm/threads";
+import { consumeRouteAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { resumeThread, type SessionContextMessage, type SessionThreadRecord } from "@/lib/server/session-threads";
 
@@ -9,7 +11,7 @@ export const maxDuration = 180;
 const idSchema = z.uuid();
 
 function errorJson(error: string, status: number) {
-  return NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ step: stepForStatus(status), message: error, error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -20,6 +22,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
   const parsedId = idSchema.safeParse((await params).id);
   if (!parsedId.success) return errorJson("Identifiant de séance invalide.", 400);
+  const routeLimit = consumeRouteAttempt("session-resume", userId.data);
+  if (!routeLimit.allowed) return localRateLimitError("rate-limit", "Trop de requêtes en peu de temps. Réessaie dans un instant.", routeLimit.retryAfterSeconds);
 
   const { data: rawSession, error: sessionError } = await supabase.from("review_sessions")
     .select("id,user_id,subject_id,status,anythingllm_thread_id")

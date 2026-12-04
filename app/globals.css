@@ -645,3 +645,4 @@ body { background: var(--paper); color: var(--ink); }
 .page-error p { max-width: none; }
 .page-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 .page-error small { color: #8a958e; font-size: 11px; }
+.secure-context-banner { margin-bottom: 16px; }

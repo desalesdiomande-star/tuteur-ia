@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stepForStatus } from "@/lib/server/api-error";
 import {
   AnythingLLMThreadError,
   chatThread,
@@ -21,7 +22,7 @@ const bodySchema = z.object({
 });
 
 function errorJson(error: string, status: number, code?: string) {
-  return NextResponse.json({ error, ...(code ? { code } : {}) }, {
+  return NextResponse.json({ step: code ?? stepForStatus(status), message: error, error, ...(code ? { code } : {}) }, {
     status,
     headers: { "Cache-Control": "no-store" },
   });
@@ -62,9 +63,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const limit = consumeSessionMessageAttempt(userId.data);
   if (!limit.allowed) {
+    const message = `Trop de messages en peu de temps. Réessaie dans ${limit.retryAfterSeconds} secondes.`;
     return NextResponse.json({
-      error: `Trop de messages en peu de temps. Réessaie dans ${limit.retryAfterSeconds} secondes.`,
-      code: "app_rate_limit",
+      step: "rate-limit", message, error: message, code: "app_rate_limit",
+      retryAfterSeconds: limit.retryAfterSeconds, limitType: "local",
     }, {
       status: 429,
       headers: { "Retry-After": String(limit.retryAfterSeconds), "Cache-Control": "no-store" },

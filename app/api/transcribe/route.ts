@@ -1,5 +1,6 @@
 ﻿import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stepForStatus } from "@/lib/server/api-error";
 import { consumeTranscriptionAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { isRejectedTranscription } from "@/lib/server/transcription-filter";
@@ -19,7 +20,7 @@ const resultSchema = z.object({
 });
 
 function fail(message: string, status: number, headers?: HeadersInit) {
-  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store", ...headers } });
+  return NextResponse.json({ step: stepForStatus(status), message, error: message }, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 
 export async function POST(request: Request) {

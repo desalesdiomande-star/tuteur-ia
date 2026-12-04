@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stepForStatus, localRateLimitError } from "@/lib/server/api-error";
+import { consumeRouteAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
 const bodySchema = z.object({ allowPartial: z.boolean().default(false) }).strict();
 
 function errorJson(error: string, status: number) {
-  return NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ step: stepForStatus(status), message: error, error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -16,6 +18,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body = bodySchema.safeParse(await request.json().catch(() => ({})));
   if (authError || !userId.success) return errorJson("Authentification requise.", 401);
   if (!sessionId.success || !body.success) return errorJson("Requête invalide.", 400);
+  const routeLimit = consumeRouteAttempt("exam-start", userId.data);
+  if (!routeLimit.allowed) return localRateLimitError("rate-limit", "Trop de requêtes en peu de temps. Réessaie dans un instant.", routeLimit.retryAfterSeconds);
 
   const { data: session } = await supabase.from("review_sessions")
     .select("id,status,mode,started_at,deadline,mode_settings")

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { apiError, localRateLimitError } from "@/lib/server/api-error";
+import { consumeRouteAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
@@ -8,14 +10,16 @@ export async function GET(request: Request) {
   const userId = z.uuid().safeParse(claims?.claims?.sub);
 
   if (claimsError || !userId.success) {
-    return NextResponse.json({ error: "Authentification requise." }, { status: 401 });
+    return apiError("auth", "Authentification requise.", 401);
   }
 
   const params = new URL(request.url).searchParams;
   const documentId = z.uuid().safeParse(params.get("documentId"));
   if (!documentId.success) {
-    return NextResponse.json({ error: "Identifiant de document invalide." }, { status: 400 });
+    return apiError("validation", "Identifiant de document invalide.", 400);
   }
+  const routeLimit = consumeRouteAttempt("signed-url", userId.data);
+  if (!routeLimit.allowed) return localRateLimitError("rate-limit", "Trop de liens demandés. Réessaie dans un instant.", routeLimit.retryAfterSeconds);
 
   const { data: document, error: documentError } = await supabase
     .from("documents")
@@ -25,7 +29,7 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (documentError || !document) {
-    return NextResponse.json({ error: "Document introuvable." }, { status: 404 });
+    return apiError("not-found", "Document introuvable.", 404);
   }
 
   const { data, error } = await supabase.storage
@@ -33,7 +37,7 @@ export async function GET(request: Request) {
     .createSignedUrl(document.storage_path, 60, { download: true });
 
   if (error || !data?.signedUrl) {
-    return NextResponse.json({ error: "Le lien de téléchargement n’a pas pu être créé." }, { status: 502 });
+    return apiError("upstream", "Le lien de téléchargement n’a pas pu être créé.", 502);
   }
 
   return NextResponse.json({ url: data.signedUrl }, { headers: { "Cache-Control": "no-store" } });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stepForStatus } from "@/lib/server/api-error";
 import {
   anythingLLMDiagnostic,
   AnythingLLMFailure,
@@ -45,7 +46,7 @@ class IngestError extends Error {
 }
 
 function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ step: stepForStatus(status), message, error: message }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 function safeFailureMessage(error: unknown) {
@@ -189,7 +190,7 @@ export async function POST(request: Request) {
   if (!rate.allowed) {
     const message = `Limite d’import atteinte. Réessayez dans ${rate.retryAfterSeconds} secondes.`;
     await markFailed(supabase, document.id, message);
-    return NextResponse.json({ error: message }, {
+    return NextResponse.json({ step: "rate-limit", message, error: message, retryAfterSeconds: rate.retryAfterSeconds, limitType: "local" }, {
       status: 429,
       headers: { "Retry-After": String(rate.retryAfterSeconds), "Cache-Control": "no-store" },
     });

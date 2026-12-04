@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { consumeRouteAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { decryptAssessmentPayload } from "@/lib/server/assessment-crypto";
 import { recognizeMcqAnswer, type GeneratedQuestion } from "@/lib/tutor/assessment";
 import { gradeOpen } from "@/app/api/sessions/[id]/assess/route";
 import { calculateExamScore, isPastDeadline } from "@/lib/tutor/exam";
 import { GroqJsonError } from "@/lib/server/groq-json";
-import { apiError, groqErrorResponse } from "@/lib/server/api-error";
+import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
 import { refreshConceptMemories } from "@/lib/server/pedagogical-memory";
 
 export const maxDuration = 180;
@@ -16,22 +17,24 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const { data: auth, error } = await supabase.auth.getClaims();
   const userId = z.uuid().safeParse(auth?.claims?.sub);
   const sessionId = z.uuid().safeParse((await params).id);
-  if (error || !userId.success) return NextResponse.json({ error: "Authentification requise." }, { status: 401 });
-  if (!sessionId.success) return NextResponse.json({ error: "Séance invalide." }, { status: 400 });
+  if (error || !userId.success) return apiError("auth", "Authentification requise.", 401);
+  if (!sessionId.success) return apiError("validation", "Séance invalide.", 400);
+  const routeLimit = consumeRouteAttempt("exam-finalize", userId.data);
+  if (!routeLimit.allowed) return localRateLimitError("rate-limit", "Trop de requêtes en peu de temps. Réessaie dans un instant.", routeLimit.retryAfterSeconds);
   const { data: session } = await supabase.from("review_sessions").select("id,mode,status,mode_settings,started_at,deadline")
     .eq("id", sessionId.data).eq("user_id", userId.data).maybeSingle();
-  if (!session || session.mode !== "examen") return NextResponse.json({ error: "Examen introuvable." }, { status: 404 });
+  if (!session || session.mode !== "examen") return apiError("not-found", "Examen introuvable.", 404);
   const { data: rows, error: readError } = await supabase.from("assessments").select("*")
     .eq("session_id", session.id).eq("user_id", userId.data).order("created_at");
-  if (readError) return NextResponse.json({ error: "Les réponses de l'examen n'ont pas pu être chargées." }, { status: 500 });
+  if (readError) return apiError("save", "Les réponses de l'examen n'ont pas pu être chargées.", 500);
   const assessments = rows ?? [];
   const settings = session.mode_settings as { questionCount?: number; finalScore?: number; finalAnsweredCount?: number } | null;
   if (session.status !== "active") {
     return NextResponse.json({ status: "ended", score: settings?.finalScore ?? 0, questionCount: settings?.questionCount ?? assessments.length, answeredCount: settings?.finalAnsweredCount ?? assessments.filter((item) => Boolean(item.answer)).length }, { headers: { "Cache-Control": "no-store" } });
   }
-  if (!session.started_at || !session.deadline) return NextResponse.json({ error: "L’examen n’a pas encore démarré." }, { status: 409 });
+  if (!session.started_at || !session.deadline) return apiError("state", "L’examen n’a pas encore démarré.", 409);
   const expired = isPastDeadline(session.deadline);
-  if (!expired && assessments.length < (settings?.questionCount ?? 10)) return NextResponse.json({ error: "Toutes les questions prévues ne sont pas chargées." }, { status: 409 });
+  if (!expired && assessments.length < (settings?.questionCount ?? 10)) return apiError("state", "Toutes les questions prévues ne sont pas chargées.", 409);
   const scored: { assessmentId: string; score: number; result: Record<string, unknown>; conceptIds: string[]; type: "mcq" | "open"; maxPoints: number; criterionMaxPoints?: Record<string, number>; answered: boolean }[] = [];
   try {
     for (const assessment of assessments) {
@@ -84,6 +87,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const finalSettings = { ...settings, questionCount: finalCount, finalScore: final.score, finalAnsweredCount: final.answeredCount, preparationStatus: "ended" };
   const { error: closeError } = await supabase.from("review_sessions").update({ status: "ended", ended_at: new Date().toISOString(), mode_settings: finalSettings })
     .eq("id", session.id).eq("user_id", userId.data).eq("status", "active");
-  if (closeError) return NextResponse.json({ error: "L'examen est corrigé, mais n'a pas pu être clôturé." }, { status: 500 });
+  if (closeError) return apiError("save", "L'examen est corrigé, mais n'a pas pu être clôturé.", 500);
   return NextResponse.json({ status: "ended", score: final.score, questionCount: finalCount, answeredCount: final.answeredCount, results: scored.map(({ result, score }) => ({ score, result })) }, { headers: { "Cache-Control": "no-store" } });
 }
