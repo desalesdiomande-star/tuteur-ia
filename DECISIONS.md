@@ -145,3 +145,26 @@ Constat : journal `[groq-json] rate-limit { limitType: 'requests/minute', retryA
 | C4 | **Messages distincts** : (a) limite Groq avec délai réel, y compris pour la transcription ; (b) AnythingLLM **indisponible** (500/502/503/504, avec le code HTTP) ; (c) **délai dépassé** ; (d) AnythingLLM **injoignable** ; (e) limite du modèle d'AnythingLLM (429, sans délai connu). Étapes JSON : `anythingllm-unavailable`, `anythingllm-timeout`, `anythingllm-unreachable`, `anythingllm-rate-limit`. La mention « ton message est conservé » n'apparaît que pour le dialogue. Utilisé par les routes questions, concept-proposals, messages et resume. | Diagnostic clair pour l'utilisateur. |
 | C5 | Vérification dev : le serveur `next dev` du propriétaire tournait déjà sur le port 3000. `.next` n'a pas été supprimé pour ne pas casser sa session, et Next refuse un second serveur dans le même projet. La compilation a été vérifiée par `next build`, et les pages ont été interrogées sur le serveur existant. | Voir D6. |
 | C6 | **Confirmé par le propriétaire le 4 décembre 2026** : le `/api/docs` de l'instance liste `/v1/workspace/{slug}/vector-search`. La recherche passe donc par la voie vectorielle ; le repli sur le chat ne sert que si la route disparaît (journal `vector-search-missing`). | Vérifié sur l'instance réelle. |
+
+## Mission cohérence (branche `coherence`) – Audit avant modification
+
+### Où une question est générée, stockée, affichée, notée ; où un score est calculé ou affiché
+
+| Étape | Emplacement | Constat |
+|-------|-------------|---------|
+| Génération | `app/api/sessions/[id]/questions/route.ts` (invite, schéma `generatedQuestionSchema` de `lib/tutor/assessment.ts`) | La requête de recherche est toujours le même texte (tous les concepts éligibles), donc **les mêmes passages** à chaque question. Aucune liste des questions déjà posées, aucun contrôle de doublon. L'exemple JSON de l'invite contient `"correctOption":"A"` et **aucun mélange serveur**. Pas de raison par mauvaise option, pas de preuve exigée. |
+| Stockage | `assessments.question_payload` (chiffré, `lib/server/assessment-crypto.ts`) ; `messages.assessment_question` (question publique avec les sources, puis le résultat) ; `session_concepts` | Rien ne relie une question à son énoncé normalisé : la détection de doublon est impossible. |
+| Affichage | `app/ui/SessionChat.tsx` (`AssessmentQuestionPanel`, `ExamWorkspace`, `AssessmentResultDetails`, bandeau du score d'examen) ; `app/sessions/[id]/page.tsx` (relit les messages avec leur `result`) | Score affiché « /100 » à 3 endroits. Les sources d'une question de quiz sont montrées **avant** la réponse (indice). La correction d'un QCM affiche seulement la bonne réponse et l'explication, rien sur l'option choisie. |
+| Notation | `app/api/sessions/[id]/assess/route.ts` (QCM déterministe, `gradeOpen` via Groq) ; `app/api/sessions/[id]/finalize-exam/route.ts` ; `lib/tutor/assessment.ts` (`recognizeMcqAnswer`, `calculateGrade`) ; `lib/tutor/exam.ts` (`calculateExamScore`) | `calculateGrade` accepte une « preuve » absente de la réponse (points de politesse possibles). Une réponse vide ou hors sujet part quand même vers Groq. L'examen est noté en moyenne de pourcentages (poids égal), pas en points. |
+| Calcul des scores | `assessments.score` (0–100) → `assessment_concepts.score` → triggers `concept_progress.mastery_score` et `review_schedule` ; `review_sessions.mode_settings.finalScore` ; mémoire (`lib/tutor/memory.ts`) | Stockage en pourcentage, **conservé**. |
+| Affichage des scores | `SessionChat.tsx` (« Résultat : x/100 » ×2, « Score : x/100 ») ; `app/page.tsx` (« dernier score x % », maîtrise « x % ») ; `lib/tutor/memory.ts` (texte « moyenne x % », « sous 60 % », « (x %) ») montré sur `/subjects/[id]/memory` et dans le contexte du tuteur | À convertir sur 20. Historique des séances (`app/sessions/page.tsx`, page matière) : aucune note affichée. Lecture vocale (`lib/tutor/speech-text.ts`) : aucune note lue aujourd'hui. |
+
+### Causes des incohérences constatées
+1. **Même question cinq fois** : mêmes passages à chaque appel, aucune mémoire des énoncés, aucun contrôle.
+2. **Bonne réponse toujours A** : exemple `"correctOption":"A"` copié par le modèle, et aucun mélange côté serveur.
+3. **Notes sur 100** : valeur brute affichée telle quelle.
+4. **Résultat visible avant la remise** :
+   - `finalize-exam` écrit la correction question par question, dans `assessments.assessment_result` **et** dans `messages.assessment_question.result`. Si Groq échoue en cours de route (429), la séance reste active avec des corrections partielles. La page les affiche, et `ExamWorkspace` montre `question.result` sans vérifier la fin de l'examen.
+   - Côté API, `assess` renvoie `assessment_result` **avant** de tester le mode examen, et `questions` (requête rejouée) renvoie `score` et `result`.
+   - Les sources de chaque question partent aussi pendant l'épreuve.
+5. **Correction sans raison de l'erreur** : aucune raison par mauvaise option n'est générée ni enregistrée.
