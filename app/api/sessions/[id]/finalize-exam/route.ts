@@ -5,6 +5,8 @@ import { decryptAssessmentPayload } from "@/lib/server/assessment-crypto";
 import { recognizeMcqAnswer, type GeneratedQuestion } from "@/lib/tutor/assessment";
 import { gradeOpen } from "@/app/api/sessions/[id]/assess/route";
 import { calculateExamScore, isPastDeadline } from "@/lib/tutor/exam";
+import { GroqJsonError } from "@/lib/server/groq-json";
+import { apiError, groqErrorResponse } from "@/lib/server/api-error";
 
 export const maxDuration = 180;
 
@@ -61,8 +63,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       scored.push({ assessmentId: assessment.id, score, result, conceptIds: question.conceptIds, type: question.type, maxPoints: question.type === "mcq" ? 1 : question.rubric.reduce((sum, criterion) => sum + criterion.maxPoints, 0), ...(question.type === "open" ? { criterionMaxPoints: Object.fromEntries(question.rubric.map((criterion) => [criterion.id, criterion.maxPoints])) } : {}), answered: Boolean(assessment.answer) });
     }
   } catch (caught) {
-    const status = (caught as { status?: number }).status ?? 502;
-    return NextResponse.json({ error: caught instanceof Error ? caught.message : "La correction de l'examen a échoué. Réessaie." }, { status });
+    if (caught instanceof GroqJsonError) return groqErrorResponse("grading", caught);
+    return apiError("grading", caught instanceof Error ? caught.message : "La correction de l'examen a échoué. Réessaie.", 502);
   }
   for (const item of scored) {
     const links = item.conceptIds.map((conceptId) => ({ user_id: userId.data, assessment_id: item.assessmentId, concept_id: conceptId, score: item.score }));

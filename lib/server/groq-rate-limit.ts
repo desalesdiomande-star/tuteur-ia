@@ -1,4 +1,12 @@
-export type GroqLimitType = "tokens/minute" | "requests/day" | "unknown";
+/**
+ * Lecture des en-têtes de limitation de Groq (réponse 429).
+ *
+ * Groq envoie `retry-after` (secondes) et `x-ratelimit-*` :
+ * - `*-requests` décrit le quota de requêtes par JOUR (RPD) ;
+ * - `*-tokens` décrit le quota de jetons par MINUTE (TPM).
+ * Les autres limites (requêtes/minute, jetons/jour) ne sont visibles qu'à travers `retry-after`.
+ */
+export type GroqLimitType = "tokens/minute" | "requests/minute" | "daily" | "unknown";
 
 export type GroqRateLimit = {
   type: GroqLimitType;
@@ -10,6 +18,9 @@ export type GroqRateLimit = {
   resetRequestsSeconds: number | null;
   resetTokensSeconds: number | null;
 };
+
+/** Au-delà de ce délai, l'attente n'est plus une limite « par minute » : on parle de limite journalière. */
+export const DAILY_LIMIT_THRESHOLD_SECONDS = 120;
 
 function parseNumber(value: string | null) {
   if (value === null || !/^\d+(?:\.\d+)?$/.test(value.trim())) return null;
@@ -36,31 +47,29 @@ export function parseRetryAfter(value: string | null, now = Date.now()) {
 }
 
 export function parseGroqRateLimit(headers: Pick<Headers, "get">): GroqRateLimit {
-  const retryAfterSeconds = parseRetryAfter(headers.get("retry-after"));
+  const retryAfter = parseRetryAfter(headers.get("retry-after"));
   const limitRequests = parseNumber(headers.get("x-ratelimit-limit-requests"));
   const limitTokens = parseNumber(headers.get("x-ratelimit-limit-tokens"));
   const remainingRequests = parseNumber(headers.get("x-ratelimit-remaining-requests"));
   const remainingTokens = parseNumber(headers.get("x-ratelimit-remaining-tokens"));
   const resetRequestsSeconds = parseRateDuration(headers.get("x-ratelimit-reset-requests"));
   const resetTokensSeconds = parseRateDuration(headers.get("x-ratelimit-reset-tokens"));
-  const type: GroqLimitType = remainingTokens === 0
-    ? "tokens/minute"
-    : remainingRequests === 0 || (resetRequestsSeconds !== null && resetTokensSeconds === null)
-      ? "requests/day"
-      : resetTokensSeconds !== null && resetRequestsSeconds === null
-        ? "tokens/minute"
-        : "unknown";
-  const retrySeconds = retryAfterSeconds ?? (type === "requests/day" ? resetRequestsSeconds : type === "tokens/minute" ? resetTokensSeconds : null);
-  return {
-    type,
-    retryAfterSeconds: retrySeconds === null ? null : Math.max(0, Math.ceil(retrySeconds)),
-    limitRequests,
-    limitTokens,
-    remainingRequests,
-    remainingTokens,
-    resetRequestsSeconds,
-    resetTokensSeconds,
-  };
+
+  // 1. Quota explicitement épuisé d'après les compteurs restants.
+  let type: GroqLimitType = remainingRequests === 0 ? "daily" : remainingTokens === 0 ? "tokens/minute" : "unknown";
+  // 2. Délai : retry-after en priorité, sinon la remise à zéro du quota concerné.
+  const reset = type === "daily" ? resetRequestsSeconds
+    : type === "tokens/minute" ? resetTokensSeconds
+      : resetRequestsSeconds ?? resetTokensSeconds;
+  const delay = retryAfter ?? reset;
+  const retryAfterSeconds = delay === null ? null : Math.max(0, Math.ceil(delay));
+  // 3. Sans compteur épuisé, le délai seul indique la nature de la limite.
+  if (type === "unknown" && retryAfterSeconds !== null) {
+    type = retryAfterSeconds > DAILY_LIMIT_THRESHOLD_SECONDS ? "daily" : "requests/minute";
+  }
+  if (type === "tokens/minute" && retryAfterSeconds !== null && retryAfterSeconds > DAILY_LIMIT_THRESHOLD_SECONDS) type = "daily";
+
+  return { type, retryAfterSeconds, limitRequests, limitTokens, remainingRequests, remainingTokens, resetRequestsSeconds, resetTokensSeconds };
 }
 
 export function formatGroqRetryDelay(seconds: number | null) {
@@ -76,11 +85,18 @@ export function formatGroqRetryDelay(seconds: number | null) {
   return minutes ? `Réessaie dans ${hours} h ${minutes} min.` : `Réessaie dans ${hours} h.`;
 }
 
-export function formatGroqRateLimitError(limit: GroqRateLimit) {
-  const label = limit.type === "requests/day"
-    ? "La limite quotidienne de requêtes Groq est atteinte."
+export function formatGroqRateLimitError(limit: Pick<GroqRateLimit, "type" | "retryAfterSeconds">) {
+  const label = limit.type === "daily"
+    ? "Limite journalière Groq atteinte."
     : limit.type === "tokens/minute"
-      ? "La limite de jetons par minute Groq est atteinte."
-      : "Une limite de débit Groq est atteinte.";
+      ? "La limite de jetons par minute de Groq est atteinte."
+      : limit.type === "requests/minute"
+        ? "La limite de requêtes par minute de Groq est atteinte."
+        : "Une limite de débit Groq est atteinte.";
   return `${label} ${formatGroqRetryDelay(limit.retryAfterSeconds)}`;
+}
+
+/** Vrai si une attente automatique côté serveur est raisonnable (une seule fois, ≤ 20 s). */
+export function canAutoRetry(limit: Pick<GroqRateLimit, "type" | "retryAfterSeconds">, maxSeconds = 20) {
+  return limit.type !== "daily" && limit.retryAfterSeconds !== null && limit.retryAfterSeconds <= maxSeconds;
 }

@@ -30,7 +30,17 @@ export type SessionChatMessage = {
 
 type PendingMessage = { clientMessageId: string; message: string };
 const AUTO_PLAY_KEY = "tuteur:lecture-automatique";
+/** Attente maximale acceptée côté navigateur avant de reprendre seul après une limite Groq par minute. */
+const MAX_CLIENT_RATE_LIMIT_WAIT_SECONDS = 60;
 let memoryAutoPlay = false;
+
+async function waitWithCountdown(seconds: number, onTick: (remaining: number | null) => void) {
+  for (let remaining = Math.ceil(seconds); remaining > 0; remaining -= 1) {
+    onTick(remaining);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  onTick(null);
+}
 
 function readAutoPlayPreference() {
   try { return window.localStorage.getItem(AUTO_PLAY_KEY) === "true"; } catch { return memoryAutoPlay; }
@@ -100,6 +110,7 @@ export function SessionChat({
   const [preparingExam, setPreparingExam] = useState(false);
   const [examPreparationError, setExamPreparationError] = useState("");
   const [examStartError, setExamStartError] = useState("");
+  const [examRateLimitWait, setExamRateLimitWait] = useState<number | null>(null);
   const autoPlay = useSyncExternalStore(subscribeAutoPlay, readAutoPlayPreference, () => false);
   const autoPlayRef = useRef(autoPlay);
   const speech = useTutorSpeech();
@@ -164,7 +175,9 @@ export function SessionChat({
     let count = Math.min(new Set(preparedIds).size, plannedQuestions);
     setPreparedCount(count);
     try {
-      for (const index of indexes) {
+      // Génération strictement séquentielle : une question à la fois, dans l'ordre.
+      for (let position = 0, waited = false; position < indexes.length;) {
+        const index = indexes[position]!;
         const clientAssessmentId = examPreparationIds.current[index] ?? crypto.randomUUID();
         examPreparationIds.current[index] = clientAssessmentId;
         const response = await fetch(`/api/sessions/${sessionId}/questions`, {
@@ -173,10 +186,22 @@ export function SessionChat({
         });
         const data = await response.json().catch(() => null) as {
           error?: string;
+          message?: string;
+          retryAfterSeconds?: number | null;
+          limitType?: string;
           question?: NonNullable<SessionChatMessage["assessment_question"]>;
           assessmentId?: string;
         } | null;
-        if (!response.ok || !data?.question) throw new Error(data?.error ?? "La question n’a pas pu être préparée.");
+        // Limite par minute : attendre le délai indiqué puis reprendre la même question (une fois par question).
+        if (response.status === 429 && !waited && data?.limitType !== "daily"
+          && typeof data?.retryAfterSeconds === "number" && data.retryAfterSeconds <= MAX_CLIENT_RATE_LIMIT_WAIT_SECONDS) {
+          waited = true;
+          await waitWithCountdown(Math.max(1, data.retryAfterSeconds), setExamRateLimitWait);
+          continue;
+        }
+        if (!response.ok || !data?.question) throw new Error(data?.message ?? data?.error ?? "La question n’a pas pu être préparée.");
+        position += 1;
+        waited = false;
         const question = data.question;
         setMessages((current) => current.some((message) => message.client_message_id === clientAssessmentId)
           ? current
@@ -197,6 +222,7 @@ export function SessionChat({
     } catch (caught) {
       setExamPreparationError(caught instanceof Error ? caught.message : "La préparation a échoué. Réessaie.");
     } finally {
+      setExamRateLimitWait(null);
       setPreparingExam(false);
     }
   }
@@ -386,6 +412,7 @@ export function SessionChat({
         <p className="eyebrow">MODE EXAMEN</p>
         <h2>{preparingExam ? "Préparation de l’examen…" : examPreparationError ? "La préparation est interrompue" : "Questions prêtes"}</h2>
         <p role="status">({preparedCount}/{plannedQuestions}) questions préparées. Le chronomètre démarre au lancement.</p>
+        {examRateLimitWait !== null ? <p className="notice" role="status">Limite de débit Groq atteinte : reprise automatique dans {examRateLimitWait} s.</p> : null}
         {examPreparationError ? <p className="form-error" role="alert">{examPreparationError}</p> : null}
         {examStartError ? <p className="form-error" role="alert">{examStartError}</p> : null}
         {preparingExam ? <div className="exam-progress" role="progressbar" aria-valuenow={preparedCount} aria-valuemin={0} aria-valuemax={plannedQuestions}><span style={{ width: `${Math.round((preparedCount / plannedQuestions) * 100)}%` }} /></div> : null}

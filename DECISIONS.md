@@ -55,5 +55,19 @@ Règle : en cas d'information manquante, l'option la plus sûre et la plus simpl
 | **Phase 6 – Sécurité** | Partiel | RLS complète, URL signées 60 s, timeouts sur les appels externes. Pas de limitation de requêtes sur `sessions`, `end`, `resume`, `start-exam`, `finalize-exam`, `concepts`, `signed-url`, `voice-consent`. Format d'erreur `{ error }` au lieu de `{ step, message }`. Pas de bandeau `isSecureContext`. Un `console.info` de diagnostic. Dossier parasite `projet_mtn/projet_mtn/.next`. | Compléter et nettoyer. |
 | **Phase 7 – Documentation** | Absent | README = modèle Next.js + notes. | README, RECETTE.md, A_FAIRE_MANUELLEMENT.md. |
 
+## Phase 1 – Quota Groq
+
+| # | Décision | Raison |
+|---|----------|--------|
+| P1-1 | Logique Groq déplacée dans `lib/server/groq-json-core.ts` (sans `server-only`, `fetch`/`sleep` injectés) ; `groq-json.ts` n'est qu'un adaptateur serveur. Les imports relatifs du cœur portent l'extension `.ts` (autorisée par `allowImportingTsExtensions`), nécessaire aux tests `node --test`. | Tester les 429 et les réessais sans appel réel à Groq. |
+| P1-2 | Classification des limites : `remaining-requests = 0` → journalière ; `remaining-tokens = 0` → jetons/minute ; sinon d'après le délai (`retry-after`, à défaut la remise à zéro) : > 120 s → « journalière », sinon « requêtes/minute ». | Groq envoie toujours les deux `reset-*`, l'ancienne règle classait mal. Une attente de plus de 2 min n'est pas une limite par minute. |
+| P1-3 | Serveur : un seul nouvel essai automatique par appel, seulement si l'attente est ≤ 20 s et la limite n'est pas journalière. Client (préparation d'examen) : si le serveur renvoie une limite non journalière ≤ 60 s, compte à rebours puis reprise de la **même** question (même identifiant), une fois par question. | Respecter `retry-after` sans bloquer une fonction serverless trop longtemps, et sans doublon. |
+| P1-4 | Erreurs des routes qui appellent Groq (`questions`, `assess`, `finalize-exam`, `concept-proposals`) au format `{ step, message, error, retryAfterSeconds?, limitType? }` avec en-tête `Retry-After` (`lib/server/api-error.ts`). `error` est conservé pour les composants existants. | Règle `{ step, message }` du projet, et délai réel exploitable par le client. |
+| P1-5 | Jetons : 4 passages au plus pour les questions et propositions, 3 pour la notation, ~1 200 caractères chacun (au lieu de 2 400, total ≈ 10 000 → ≈ 4 800). Plafonds de sortie : QCM 650, ouverte 750, notation 800, concepts 1 200, mémoire 600. Qwen 3 : `reasoning_effort: "none"` + `reasoning_format: "hidden"` ; GPT-OSS : `include_reasoning: false` + `reasoning_effort: "low"` (doc Groq « Reasoning » : le raisonnement de GPT-OSS ne peut pas être coupé). | Réduire la consommation par minute. |
+| P1-6 | `GROQ_FALLBACK_MODEL` : utilisé uniquement pour `purpose: "question"` après un 429 du modèle principal ; jamais pour la notation, les concepts ni la mémoire (test dédié). | Une note doit toujours venir du même modèle. |
+| P1-7 | Évaluation enregistrée sans message d'affichage : la requête rejouée avec le même identifiant recrée le message à partir du contenu chiffré au lieu de renvoyer 409 indéfiniment. Insertion du message idempotente, conflit de séquence réessayé une fois. | Débloquer la préparation et le démarrage de l'examen. |
+| P1-8 | Script `npm test` : `node --test "test/*.test.ts"` (glob natif de Node 26). | Les nouveaux fichiers de test sont pris en compte automatiquement. |
+| P1-9 | Contrôle dev : sans session, `proxy.ts` redirige toutes les routes vers `/login`, donc les routes API ne peuvent pas être compilées en dev sans connexion. Leur compilation est vérifiée par `next build` (Turbopack) ; l'essai réel connecté figure dans RECETTE.md. | Pas d'accès aux identifiants de l'utilisateur. |
+
 ## Décisions des phases suivantes
 (complétées au fil de l'eau)
