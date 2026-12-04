@@ -21,8 +21,12 @@ const DEFAULT_MAX_TOKENS: Record<GroqJsonPurpose, number> = {
   memory: GROQ_MAX_COMPLETION_TOKENS.memory,
 };
 
-/** Attente maximale acceptée pour l'unique nouvel essai automatique après un 429. */
+/** Attente maximale acceptée pour chaque nouvel essai automatique après un 429 (limite par minute). */
 export const GROQ_AUTO_RETRY_MAX_SECONDS = 20;
+/** Nombre maximal d'attentes automatiques sur 429 pour un même appel (essai de validation compris). */
+export const GROQ_AUTO_RETRY_MAX_ATTEMPTS = 3;
+/** Marge ajoutée au délai annoncé : la remise à zéro de Groq est arrondie à la seconde. */
+const GROQ_RETRY_MARGIN_MS = 300;
 const GROQ_TIMEOUT_MS = 30_000;
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
@@ -63,7 +67,7 @@ export function reasoningSettings(model: string): Record<string, unknown> {
 
 async function generateWithModel<T>(prompt: string, schema: z.ZodType<T>, model: string, maxCompletionTokens: number, deps: GroqDeps): Promise<T> {
   let validationError = "";
-  let rateLimitRetried = false;
+  let rateLimitRetries = 0;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let response: Response;
     while (true) {
@@ -92,11 +96,19 @@ async function generateWithModel<T>(prompt: string, schema: z.ZodType<T>, model:
       if (response.status !== 429) break;
 
       const rateLimit = parseGroqRateLimit(response.headers);
-      const retry = !rateLimitRetried && canAutoRetry(rateLimit, GROQ_AUTO_RETRY_MAX_SECONDS);
-      deps.log?.("rate-limit", { model, limitType: rateLimit.type, retryAfterSeconds: rateLimit.retryAfterSeconds, automaticRetry: retry });
+      const shortLimit = canAutoRetry(rateLimit, GROQ_AUTO_RETRY_MAX_SECONDS);
+      const retry = shortLimit && rateLimitRetries < GROQ_AUTO_RETRY_MAX_ATTEMPTS;
+      const reason = retry ? undefined
+        : rateLimit.type === "daily" ? "daily-limit"
+          : rateLimit.retryAfterSeconds === null ? "unknown-delay"
+            : !shortLimit ? "delay-too-long" : "retry-budget-exhausted";
+      deps.log?.("rate-limit", {
+        model, limitType: rateLimit.type, retryAfterSeconds: rateLimit.retryAfterSeconds,
+        automaticRetry: retry, retryNumber: retry ? rateLimitRetries + 1 : rateLimitRetries, ...(reason ? { reason } : {}),
+      });
       if (!retry) throw new GroqJsonError(formatGroqRateLimitError(rateLimit), 429, rateLimit, model);
-      rateLimitRetried = true;
-      await deps.sleep(rateLimit.retryAfterSeconds! * 1000);
+      rateLimitRetries += 1;
+      await deps.sleep(rateLimit.retryAfterSeconds! * 1000 + GROQ_RETRY_MARGIN_MS);
     }
     if (!response.ok) {
       throw new GroqJsonError(response.status >= 500 ? "Groq rencontre une erreur temporaire. Réessaie." : "Groq a refusé la demande de génération.", response.status >= 500 ? 503 : 502, undefined, model);

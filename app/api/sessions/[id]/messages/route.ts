@@ -3,6 +3,7 @@ import { z } from "zod";
 import { stepForStatus } from "@/lib/server/api-error";
 import {
   AnythingLLMThreadError,
+  anythingLLMErrorResponseInfo,
   chatThread,
   userFacingThreadError,
 } from "@/lib/anythingllm/threads";
@@ -30,13 +31,8 @@ function errorJson(error: string, status: number, code?: string) {
 
 function apiError(error: unknown) {
   if (error instanceof AnythingLLMThreadError) {
-    const code = error.status === 429 ? "groq_quota"
-      : error.status === 502 || error.status === 503 || error.status === 504 ? "anything_unavailable"
-        : error.kind === "network" ? "anything_timeout"
-          : "anything_error";
-    const status = error.status === 429 ? 429
-      : error.status !== null && error.status >= 500 ? 502
-        : error.kind === "network" ? 504 : 502;
+    // Délai dépassé, instance injoignable, indisponible (5xx) ou limite du LLM : codes distincts.
+    const { step: code, status } = anythingLLMErrorResponseInfo(error);
     return { message: userFacingThreadError(error), status, code };
   }
   const message = error instanceof Error ? error.message : "La séance a rencontré une erreur. Ton message reste enregistré.";

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { stepForStatus, localRateLimitError } from "@/lib/server/api-error";
-import { AnythingLLMThreadError, userFacingThreadError } from "@/lib/anythingllm/threads";
+import { AnythingLLMThreadError, anythingLLMErrorResponseInfo, userFacingThreadError } from "@/lib/anythingllm/threads";
 import { consumeRouteAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { resumeThread, type SessionContextMessage, type SessionThreadRecord } from "@/lib/server/session-threads";
@@ -59,9 +59,10 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       : error instanceof Error
         ? error.message
         : "Le fil de la séance n’a pas pu être repris.";
-    const status = error instanceof AnythingLLMThreadError && error.status
-      ? error.status === 429 ? 429 : error.status >= 500 ? 502 : 502
-      : 502;
-    return errorJson(message, status);
+    if (error instanceof AnythingLLMThreadError) {
+      const info = anythingLLMErrorResponseInfo(error);
+      return NextResponse.json({ step: info.step, message, error: message }, { status: info.status, headers: { "Cache-Control": "no-store" } });
+    }
+    return errorJson(message, 502);
   }
 }

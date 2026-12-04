@@ -1,7 +1,9 @@
 ﻿import { NextResponse } from "next/server";
 import { z } from "zod";
-import { stepForStatus } from "@/lib/server/api-error";
+import { apiError, stepForStatus } from "@/lib/server/api-error";
 import { consumeTranscriptionAttempt } from "@/lib/server/rate-limit";
+import { formatGroqRateLimitError, parseGroqRateLimit } from "@/lib/server/groq-rate-limit";
+import { runPacedGroqCall } from "@/lib/server/groq-json";
 import { createClient } from "@/lib/supabase/server";
 import { isRejectedTranscription } from "@/lib/server/transcription-filter";
 
@@ -67,19 +69,22 @@ export async function POST(request: Request) {
 
   let response: Response;
   try {
-    response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+    response = await runPacedGroqCall(userId.data, () => fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}` },
       body: upstream,
       cache: "no-store",
       signal: AbortSignal.timeout(TRANSCRIPTION_TIMEOUT_MS),
-    });
+    }));
   } catch (error) {
     if (error instanceof Error && error.name === "TimeoutError") return fail("La transcription a dépassé le délai. Réessaie.", 504);
     return fail("Le service de transcription est injoignable. Réessaie plus tard.", 502);
   }
 
-  if (response.status === 429) return fail("Le quota de transcription est temporairement atteint. Réessaie plus tard.", 429);
+  if (response.status === 429) {
+    const rateLimit = parseGroqRateLimit(response.headers);
+    return apiError("groq-rate-limit", "Transcription — " + formatGroqRateLimitError(rateLimit), 429, { retryAfterSeconds: rateLimit.retryAfterSeconds, limitType: rateLimit.type });
+  }
   if (response.status >= 500) return fail("Le service de transcription rencontre une erreur. Réessaie plus tard.", 502);
   if (!response.ok) return fail("La transcription a été refusée. Vérifie le fichier puis réessaie.", 502);
 

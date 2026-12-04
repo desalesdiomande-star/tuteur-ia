@@ -53,7 +53,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         score = selected === question.correctOption ? 100 : 0;
         result = { type: "mcq", selected, correctOption: question.correctOption, correctText: question.options[question.correctOption], explanation: question.explanation, sources: question.sources };
       } else {
-        const graded = await gradeOpen(question, assessment.answer);
+        const graded = await gradeOpen(question, assessment.answer, userId.data);
         score = graded.score; result = { type: "open", criteria: graded.details, sources: question.sources };
       }
       const { error: updateError } = await supabase.from("assessments").update({

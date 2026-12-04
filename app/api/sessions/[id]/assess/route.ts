@@ -17,7 +17,7 @@ function fail(message: string, status: number, step = "assess") {
   return apiError(step, message, status);
 }
 
-export async function gradeOpen(question: Extract<GeneratedQuestion, { type: "open" }> & { sources: unknown[] }, answer: string) {
+export async function gradeOpen(question: Extract<GeneratedQuestion, { type: "open" }> & { sources: unknown[] }, answer: string, userId: string) {
   const compactSources = compactPassages(question.sources, 3);
   const prompt = [
     "Corrige la réponse avec la grille enregistrée. Renvoie un objet JSON avec criteria: id, points, justification, evidence. N’inclus pas de total.",
@@ -37,7 +37,7 @@ export async function gradeOpen(question: Extract<GeneratedQuestion, { type: "op
       if (!allowed.has(criterion.id)) context.addIssue({ code: "custom", path: ["criteria"], message: "Critère inconnu: " + criterion.id });
     }
   });
-  const grade = await generateGroqJson(prompt, constrainedGradeSchema, { purpose: "grading", maxCompletionTokens: GROQ_MAX_COMPLETION_TOKENS.grading });
+  const grade = await generateGroqJson(prompt, constrainedGradeSchema, { purpose: "grading", maxCompletionTokens: GROQ_MAX_COMPLETION_TOKENS.grading, userId });
   return calculateGrade(question.rubric, grade);
 }
 
@@ -102,7 +102,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     };
   } else {
     try {
-      const graded = await gradeOpen(question, input.data.answer);
+      const graded = await gradeOpen(question, input.data.answer, userId.data);
       score = graded.score;
       result = { type: "open", criteria: graded.details, sources: question.sources };
     } catch (error) {

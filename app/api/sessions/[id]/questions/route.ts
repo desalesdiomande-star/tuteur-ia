@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AnythingLLMThreadError, queryWorkspace, userFacingThreadError } from "@/lib/anythingllm/threads";
+import { AnythingLLMThreadError, anythingLLMErrorResponseInfo, retrievePassages, userFacingThreadError } from "@/lib/anythingllm/threads";
 import { consumeAssessmentAttempt, consumeExamQuestionAttempt } from "@/lib/server/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { decryptAssessmentPayload, encryptAssessmentPayload } from "@/lib/server/assessment-crypto";
@@ -128,15 +128,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const questionType = questionTypeFor(session.mode, previous?.length ?? 0) ?? "open";
 
-  let retrieved: Awaited<ReturnType<typeof queryWorkspace>>;
+  let retrieved: Awaited<ReturnType<typeof retrievePassages>>;
   try {
-    const query = "Récupère les passages des documents utiles pour questionner l’étudiant sur : " +
-      eligible.map((concept) => concept.title).join(", ") + ". Utilise le mode query et retourne le contenu pertinent des cours.";
-    retrieved = await queryWorkspace(subject.anythingllm_workspace_slug, query);
+    // Recherche vectorielle : la requête est le texte des concepts (aucune consigne, aucun appel au LLM).
+    const query = eligible.map((concept) => [concept.title, concept.description?.slice(0, 200)].filter(Boolean).join(" : ")).join("\n").slice(0, 1_500);
+    retrieved = await retrievePassages(subject.anythingllm_workspace_slug, query);
   } catch (error) {
     if (error instanceof AnythingLLMThreadError) {
-      const status = error.status === 429 ? 429 : error.kind === "network" ? 504 : error.status && error.status >= 500 ? 503 : 502;
-      return apiError("retrieval", userFacingThreadError(error), status);
+      const info = anythingLLMErrorResponseInfo(error);
+      return apiError(info.step, userFacingThreadError(error), info.status);
     }
     return apiError("retrieval", "La recherche dans les documents est indisponible. Réessaie.", 502);
   }
@@ -168,6 +168,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     question = await generateGroqJson(prompt, constrainedQuestionSchema, {
       purpose: "question",
+      userId: userId.data,
       maxCompletionTokens: questionType === "mcq" ? GROQ_MAX_COMPLETION_TOKENS.questionMcq : GROQ_MAX_COMPLETION_TOKENS.questionOpen,
     });
   } catch (error) {

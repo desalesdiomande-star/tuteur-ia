@@ -17,6 +17,7 @@ function fakeDeps(responses: Response[], overrides: Partial<GroqDeps> = {}) {
   const bodies: Record<string, unknown>[] = [];
   const sleeps: number[] = [];
   const logs: string[] = [];
+  const logData: Record<string, unknown>[] = [];
   const deps: GroqDeps = {
     fetch: (async (_url: string, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
@@ -27,25 +28,47 @@ function fakeDeps(responses: Response[], overrides: Partial<GroqDeps> = {}) {
     sleep: async (milliseconds) => { sleeps.push(milliseconds); },
     apiKey: "test-key",
     model: "qwen/qwen3-32b",
-    log: (event) => logs.push(event),
+    log: (event, data) => { logs.push(event); logData.push(data); },
     ...overrides,
   };
-  return { deps, bodies, sleeps, logs };
+  return { deps, bodies, sleeps, logs, logData };
 }
 
-test("short 429: waits retry-after once then succeeds", async () => {
+test("short 429: waits retry-after (plus margin) then succeeds", async () => {
   const { deps, bodies, sleeps, logs } = fakeDeps([limited({ "retry-after": "3", "x-ratelimit-remaining-tokens": "0" }), ok('{"value":1}')]);
   assert.deepEqual(await generateGroqJsonWith("p", schema, { purpose: "question" }, deps), { value: 1 });
   assert.equal(bodies.length, 2);
-  assert.deepEqual(sleeps, [3000]);
+  assert.deepEqual(sleeps, [3300]);
   assert.deepEqual(logs, ["rate-limit"]);
 });
 
-test("second short 429 is not retried again", async () => {
-  const { deps, sleeps } = fakeDeps([limited({ "retry-after": "2" }), limited({ "retry-after": "2" })]);
+test("observed case: requests/minute 429 with retry-after 2 s is retried automatically", async () => {
+  const { deps, sleeps, logData } = fakeDeps([limited({ "retry-after": "2" }), ok('{"value":7}')]);
+  assert.deepEqual(await generateGroqJsonWith("p", schema, { purpose: "question" }, deps), { value: 7 });
+  assert.deepEqual(sleeps, [2300]);
+  assert.equal(logData[0]!.limitType, "requests/minute");
+  assert.equal(logData[0]!.retryAfterSeconds, 2);
+  assert.equal(logData[0]!.automaticRetry, true);
+});
+
+test("a second short 429 in the same call is retried too", async () => {
+  const { deps, sleeps } = fakeDeps([limited({ "retry-after": "2" }), limited({ "retry-after": "2" }), ok('{"value":3}')]);
+  assert.deepEqual(await generateGroqJsonWith("p", schema, { purpose: "grading" }, deps), { value: 3 });
+  assert.deepEqual(sleeps, [2300, 2300]);
+});
+
+test("short 429 during the validation re-attempt is still retried", async () => {
+  const { deps, sleeps } = fakeDeps([limited({ "retry-after": "2" }), ok("pas du json"), limited({ "retry-after": "2" }), ok('{"value":4}')]);
+  assert.deepEqual(await generateGroqJsonWith("p", schema, { purpose: "question" }, deps), { value: 4 });
+  assert.deepEqual(sleeps, [2300, 2300]);
+});
+
+test("retry budget: after 3 automatic waits, the 4th short 429 is reported with its delay", async () => {
+  const { deps, sleeps, logData } = fakeDeps([1, 2, 3, 4].map(() => limited({ "retry-after": "2" })));
   await assert.rejects(generateGroqJsonWith("p", schema, { purpose: "grading" }, deps), (error: unknown) =>
     error instanceof GroqJsonError && error.status === 429 && /2 s/.test(error.message));
-  assert.deepEqual(sleeps, [2000]);
+  assert.equal(sleeps.length, 3);
+  assert.equal(logData.at(-1)!.reason, "retry-budget-exhausted");
 });
 
 test("long 429 (> 20 s): no automatic wait, message with the real delay", async () => {
