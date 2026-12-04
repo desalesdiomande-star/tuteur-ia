@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>Tuteur IA</title>
+  <rect width="32" height="32" rx="7.5" fill="#f3c600"/>
+  <path d="M12.6 6.2v14.2q0 4.6 4.6 4.6h1.3M7.6 12.1h10.6" fill="none" stroke="#171814" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="23.6" cy="22.9" r="2.7" fill="#171814"/>
+</svg>

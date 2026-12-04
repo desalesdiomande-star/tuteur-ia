@@ -1,9 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Tuteur — votre espace d’apprentissage",
   description: "Organisez vos matières et avancez à votre rythme.",
+  applicationName: "Tuteur IA",
+  appleWebApp: { title: "Tuteur", capable: true, statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f3c600",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
