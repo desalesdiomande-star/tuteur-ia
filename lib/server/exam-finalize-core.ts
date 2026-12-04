@@ -72,3 +72,18 @@ export async function gradeExamCopy(items: ExamCopyItem[], deps: ExamGradingDeps
   }
   return graded;
 }
+
+/**
+ * Une seule exécution à la fois par clé : les appels concurrents (double clic, requête rejouée)
+ * reçoivent la même promesse au lieu de lancer une seconde correction.
+ */
+export function createSingleFlight<T>() {
+  const running = new Map<string, Promise<T>>();
+  return (key: string, run: () => Promise<T>) => {
+    const current = running.get(key);
+    if (current) return current;
+    const promise = run().finally(() => running.delete(key));
+    running.set(key, promise);
+    return promise;
+  };
+}

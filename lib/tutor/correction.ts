@@ -71,3 +71,85 @@ export function redactMessagesForSession<M extends { assessment_question?: unkno
     ? { ...message, sources: [], assessment_question: redactQuestionForExam(message.assessment_question as Record<string, unknown>) }
     : message);
 }
+
+/** Verdict d'une question d'examen, pour les pastilles et le récapitulatif (« pending » tant que l'examen n'est pas rendu). */
+export type QuestionVerdict = "pending" | "correct" | "partial" | "wrong" | "unanswered";
+
+export function questionVerdict(graded: { score: number; result: Record<string, unknown> } | null | undefined): QuestionVerdict {
+  if (!graded) return "pending";
+  if (graded.result.unanswered === true) return "unanswered";
+  if (graded.score >= 100) return "correct";
+  if (graded.score <= 0) return "wrong";
+  return "partial";
+}
+
+export const VERDICT_LABELS: Record<QuestionVerdict, string> = {
+  pending: "en attente de correction", correct: "juste", partial: "partiellement juste", wrong: "faux", unanswered: "sans réponse",
+};
+
+export type RecapQuestion = {
+  clientAssessmentId: string;
+  type: "mcq" | "open";
+  options?: Record<Letter, string>;
+  answer?: string;
+  result?: { score: number; result: Record<string, unknown> };
+};
+
+export type RecapRow = {
+  index: number;
+  clientAssessmentId: string;
+  typeLabel: string;
+  yourAnswer: string;
+  correctAnswer: string;
+  score: number | null;
+  verdict: QuestionVerdict;
+};
+
+function shorten(text: string, max = 90) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > max ? clean.slice(0, max - 1) + "…" : clean;
+}
+
+/** Récapitulatif de la correction finale : une ligne par question, dans l'ordre de l'examen. */
+export function examRecap(questions: RecapQuestion[]): RecapRow[] {
+  return questions.map((question, index) => {
+    const result = question.result?.result ?? {};
+    const verdict = questionVerdict(question.result);
+    const selected = typeof result.selected === "string" ? result.selected as Letter : null;
+    const answerText = question.answer?.trim() ?? "";
+    const yourAnswer = verdict === "unanswered" || (!answerText && !selected)
+      ? "Sans réponse"
+      : question.type === "mcq" && selected
+        ? `${selected} — ${shorten(question.options?.[selected] ?? String(result.selectedText ?? ""))}`
+        : result.ambiguous === true ? "Réponse non reconnue" : shorten(answerText);
+    const correctOption = typeof result.correctOption === "string" ? result.correctOption as Letter : null;
+    const correctAnswer = question.type === "mcq"
+      ? correctOption ? `${correctOption} — ${shorten(question.options?.[correctOption] ?? String(result.correctText ?? ""))}` : "—"
+      : "Voir la grille";
+    return {
+      index, clientAssessmentId: question.clientAssessmentId, typeLabel: question.type === "mcq" ? "QCM" : "Question ouverte",
+      yourAnswer, correctAnswer, score: question.result ? question.result.score : null, verdict,
+    };
+  });
+}
+
+/** Message de confirmation de « Rendre l'examen ». */
+export function submitConfirmation(unanswered: number) {
+  if (unanswered <= 0) return "Rendre l’examen maintenant ? Tes réponses ne pourront plus être modifiées.";
+  return unanswered === 1
+    ? "1 question sans réponse comptera 0. Rendre quand même ?"
+    : `${unanswered} questions sans réponse compteront 0. Rendre quand même ?`;
+}
+
+/** Ajoute à chaque question d'examen sa correction renvoyée par le serveur après la remise. */
+export function mergeExamResults<M extends { assessment_question?: { clientAssessmentId: string; result?: unknown } | null }>(
+  messages: M[], results: { clientAssessmentId: string; score: number; result: Record<string, unknown> }[],
+): M[] {
+  const byId = new Map(results.map((item) => [item.clientAssessmentId, item]));
+  return messages.map((message) => {
+    const graded = message.assessment_question ? byId.get(message.assessment_question.clientAssessmentId) : undefined;
+    return graded && message.assessment_question
+      ? { ...message, assessment_question: { ...message.assessment_question, result: { score: graded.score, result: graded.result } } }
+      : message;
+  });
+}

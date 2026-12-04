@@ -232,3 +232,24 @@ Constat : journal `[groq-json] rate-limit { limitType: 'requests/minute', retryA
 - `npx tsc --noEmit`, `npm run lint`, `npm test` (110/110) et `npm run build` passent.
 - Le serveur de dev de l'utilisateur tournait déjà (port 3000) : ni arrêté ni supprimé (`.next` y est verrouillé). Les pages et routes modifiées répondent (307 vers /login sans session) ; leur compilation est vérifiée par le build.
 - Le test réel limité (quiz de 5 questions) demande une session connectée : il est à faire par l'utilisateur (RECETTE 6.1 à 6.13).
+
+## Correctifs examen : consultation après la remise et bouton « Rendre l'examen »
+
+### Cause : correction limitée à la question 1/N
+Dans `ExamWorkspace`, « Précédent » et « Suivant » étaient désactivés par la condition `disabled={… || ended}`, présente depuis la première version (`ef67035`). De plus, `moveTo` réenregistrait la réponse avant chaque déplacement, ce qui échoue sur un examen clôturé. Une fois l'examen terminé, on restait donc sur la question 1.
+
+### Cause : « Rendre l'examen » introuvable pendant l'épreuve
+- `git log -S "Rendre l’examen"` ne montre **aucun** commit qui retire le bouton. Il existe depuis `ef67035`, mais seulement dans la barre de navigation **sous** la carte de la question.
+- Sur une question ouverte (champ de 6 lignes et bloc de dictée), cette barre sort de l'écran. Et le bouton était grisé à chaque sauvegarde automatique (`disabled={saving || …}`, déclenchée 500 ms après chaque frappe).
+- L'en-tête de séance ne contenait que le chronomètre.
+- Les 5 derniers examens en base ont pourtant tous été clôturés avant leur échéance, le dernier après les commits de la mission cohérence. Le bouton fonctionnait donc, mais il était mal placé et souvent inactif.
+
+### Décisions
+| # | Décision | Raison |
+|---|----------|--------|
+| E1 | En lecture seule, seules les réponses sont verrouillées (options, champ, dictée, envoi ; la réponse est affichée en texte). Précédent / Suivant, les pastilles numérotées et le récapitulatif restent actifs sur toutes les questions. | Consulter toute la correction. |
+| E2 | Correction finale : récapitulatif en tête (n°, type, ta réponse, bonne réponse, note sur 20 par question, « Sans réponse » signalé). Un clic sur une ligne mène au détail. Pastilles colorées juste / partiel / faux / sans réponse après la remise ; **neutres** pendant l'épreuve (répondue ou non, jamais juste ou faux). | Vue d'ensemble et navigation directe. |
+| E3 | « Rendre l'examen » est affiché en permanence dans l'en-tête de la séance pendant l'épreuve, ainsi que sous la dernière question. Il reste disponible avec des questions sans réponse et disparaît une fois l'examen terminé. La confirmation compte les questions sans réponse (« 1 question sans réponse comptera 0. Rendre quand même ? »). | Bouton toujours trouvable. |
+| E4 | Clôture factorisée dans `lib/server/exam-finalize.ts` : correction de toutes les questions, puis publication, puis `status = ended` et `ended_at`. La réponse renvoie la correction de **chaque** question (`results`, par `clientAssessmentId`), fusionnée tout de suite dans l'écran. Une requête rejouée sur un examen clos renvoie la même note et les mêmes corrections. | Correction immédiate, sans recharger la page. |
+| E5 | Double clic ou requête concurrente : une seule correction par séance (`createSingleFlight`), et le client bloque les envois pendant la correction. La clôture n'insère jamais dans `assessments`, et les publications ne touchent que les lignes non encore corrigées. | Pas de doublon, pas d'appel Groq en double. |
+| E6 | Échéance dépassée sans clic (onglet fermé) : la page de séance clôt et corrige l'examen côté serveur à sa prochaine ouverture. Si l'onglet est ouvert, le chronomètre déclenche la clôture comme avant, et `assess` refuse toute réponse après l'échéance. Pas de tâche planifiée : elle exigerait la clé `service_role`, interdite. | Clôture garantie sans dépendre du clic. |

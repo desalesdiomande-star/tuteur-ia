@@ -6,6 +6,8 @@ import { MODE_RULES, isTutorMode } from "@/lib/tutor/modes";
 import { SessionChat, type SessionChatMessage } from "@/app/ui/SessionChat";
 import { redactMessagesForSession } from "@/lib/tutor/correction";
 import { getAuthenticatedClient } from "@/lib/supabase/auth";
+import { finalizeExam } from "@/lib/server/exam-finalize";
+import { isPastDeadline } from "@/lib/tutor/exam";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +17,19 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const { supabase, userId } = await getAuthenticatedClient();
-  const { data: session, error: sessionError } = await supabase.from("review_sessions")
+  const loadSession = () => supabase.from("review_sessions")
     .select("id,subject_id,mode,status,started_at,created_at,ended_at,deadline,mode_settings")
     .eq("id", id)
     .eq("user_id", userId)
     .maybeSingle();
+  let { data: session, error: sessionError } = await loadSession();
   if (sessionError || !session) notFound();
+  // Échéance dépassée sans clic (onglet fermé) : clôture et correction côté serveur à la prochaine ouverture.
+  if (session.mode === "examen" && session.status === "active" && session.started_at && isPastDeadline(session.deadline)) {
+    await finalizeExam(supabase, userId, session.id, { onlyIfExpired: true }).catch(() => null);
+    ({ data: session, error: sessionError } = await loadSession());
+    if (sessionError || !session) notFound();
+  }
 
   const [{ data: subject }, { data: rows, error: messagesError }, { data: assessments }] = await Promise.all([
     session.subject_id

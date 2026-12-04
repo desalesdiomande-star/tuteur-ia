@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { VoiceDictation } from "@/app/ui/VoiceDictation";
 import { TutorMarkdown } from "@/app/ui/TutorMarkdown";
@@ -9,6 +9,7 @@ import { remainingExamQuestionIndexes } from "@/lib/tutor/exam-preparation";
 import { plural } from "@/lib/tutor/exam";
 import { formatFrenchNumber, formatScoreOn20 } from "@/lib/tutor/score";
 import { recognizeMcqAnswer } from "@/lib/tutor/assessment";
+import { VERDICT_LABELS, examRecap, mergeExamResults, questionVerdict, submitConfirmation } from "@/lib/tutor/correction";
 import { rulesFor } from "@/lib/tutor/modes";
 import { SourceList } from "@/app/ui/SourceList";
 
@@ -125,6 +126,16 @@ export function SessionChat({
   const examAutoFinalize = useRef(false);
   const examPreparationStarted = useRef(false);
   const examPreparationIds = useRef<string[]>([]);
+  const examSubmitRef = useRef<(() => void) | null>(null);
+  const [examSubmitAvailable, setExamSubmitAvailable] = useState(false);
+  const [examSubmitting, setExamSubmitting] = useState(false);
+  const registerExamSubmit = useCallback((submit: (() => void) | null) => { examSubmitRef.current = submit; setExamSubmitAvailable(Boolean(submit)); }, []);
+  const showExamResults = useCallback((result: ExamEndResult) => {
+    setEnded(true); setReady(false);
+    setExamFinal({ score: result.score, questionCount: result.questionCount, answeredCount: result.answeredCount });
+    // Correction de toutes les questions affichée immédiatement, sans attendre le rechargement de la page.
+    if (result.results?.length) setMessages((current) => mergeExamResults(current, result.results!));
+  }, []);
   const [examPreparationExhausted, setExamPreparationExhausted] = useState(false);
 
   useEffect(() => { autoPlayRef.current = autoPlay; }, [autoPlay]);
@@ -142,18 +153,17 @@ export function SessionChat({
       void (async () => {
         setBusy(true);
         const response = await fetch(`/api/sessions/${sessionId}/finalize-exam`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(190_000) });
-        const result = await response.json().catch(() => null) as { error?: string; status?: string; score?: number; questionCount?: number; answeredCount?: number } | null;
+        const result = await response.json().catch(() => null) as (Partial<ExamEndResult> & { error?: string; status?: string }) | null;
         if (!response.ok || result?.status !== "ended") setError(result?.error ?? "La correction automatique de l'examen a échoué. Termine-le à nouveau.");
         else {
-          setEnded(true); setReady(false);
-          setExamFinal({ score: result.score ?? 0, questionCount: result.questionCount ?? 0, answeredCount: result.answeredCount ?? 0 });
+          showExamResults({ score: result.score ?? 0, questionCount: result.questionCount ?? 0, answeredCount: result.answeredCount ?? 0, results: result.results });
           setNotice("Temps écoulé : l'examen est corrigé.");
           router.refresh();
         }
         setBusy(false);
       })().catch(() => { setError("La correction automatique de l'examen est indisponible. Réessaie de le terminer."); setBusy(false); });
     }
-  }, [examRemaining, ended, mode, router, sessionId]);
+  }, [examRemaining, ended, mode, router, sessionId, showExamResults]);
 
   async function requestQuestion() {
     if (assessmentBusy || busy || ended) return;
@@ -415,6 +425,7 @@ export function SessionChat({
         <div><span className={`session-connection-dot${ready ? " online" : ""}`} /><span>{mode === "examen" ? ended ? "Examen terminé" : examStarted ? "Examen en cours" : "Préparation de l’examen" : ended ? "Lecture seule" : ready ? "Tuteur connecté" : "Connexion au tuteur"}</span></div>
         {mode !== "examen" ? <label className="session-autoplay-option"><input type="checkbox" checked={autoPlay} onChange={(event) => changeAutoPlay(event.currentTarget.checked)} /> Lecture automatique</label> : null}
         {mode === "examen" && examStarted && !ended && examRemaining !== null ? <strong role="timer" className="exam-timer">{Math.floor(examRemaining / 60)}:{String(examRemaining % 60).padStart(2, "0")}</strong> : null}
+        {mode === "examen" && examStarted && !ended && examSubmitAvailable ? <button className="button button-primary session-end-button exam-submit-header" type="button" disabled={examSubmitting} onClick={() => examSubmitRef.current?.()}>{examSubmitting ? "Correction…" : "Rendre l’examen"}</button> : null}
         {mode !== "examen" && !ended ? <button className="button button-secondary session-end-button" type="button" disabled={busy} onClick={endSession}>{busy ? "Patiente…" : "Terminer la séance"}</button> : null}
       </div>
       {examFinal ? <div className="notice" role="status">Note : {formatScoreOn20(examFinal.score)} — {plural(examFinal.questionCount, "question")} ({plural(examFinal.answeredCount, "réponse donnée", "réponses données")})</div> : null}
@@ -442,7 +453,9 @@ export function SessionChat({
         questions={examQuestions.map((message) => message.assessment_question!).filter(Boolean)}
         sessionId={sessionId}
         ended={ended}
-        onEnded={(result) => { setEnded(true); setReady(false); setExamFinal(result); setNotice("Examen corrigé : tes réponses et le détail sont consultables."); router.refresh(); }}
+        registerSubmit={registerExamSubmit}
+        onSubmittingChange={setExamSubmitting}
+        onEnded={(result) => { showExamResults(result); setNotice("Examen corrigé : parcours chaque question avec le récapitulatif ou les numéros."); router.refresh(); }}
       /> : <div className="session-messages" aria-live="polite">
         {messages.length ? messages.map((message) => (
           <article className={`session-message message-${message.role}`} key={message.id}>
@@ -518,11 +531,16 @@ export function SessionChat({
   );
 }
 
-function ExamWorkspace({ questions, sessionId, ended, onEnded }: {
+type ExamEndResult = { score: number; questionCount: number; answeredCount: number; results?: { clientAssessmentId: string; score: number; result: Record<string, unknown> }[] };
+
+function ExamWorkspace({ questions, sessionId, ended, onEnded, registerSubmit, onSubmittingChange }: {
   questions: NonNullable<SessionChatMessage["assessment_question"]>[];
   sessionId: string;
   ended: boolean;
-  onEnded: (result: { score: number; questionCount: number; answeredCount: number }) => void;
+  onEnded: (result: ExamEndResult) => void;
+  /** Donne à l'en-tête de la séance l'accès à « Rendre l'examen ». */
+  registerSubmit: (submit: (() => void) | null) => void;
+  onSubmittingChange: (submitting: boolean) => void;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries(questions.map((question) => [question.clientAssessmentId, question.answer ?? ""])));
@@ -532,7 +550,10 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded }: {
   const [savedNotice, setSavedNotice] = useState("");
   const saveQueue = useRef(Promise.resolve());
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submittingRef = useRef(false);
   const question = questions[activeIndex];
+  // Lecture seule : seules les réponses sont verrouillées ; la navigation reste libre.
+  const locked = ended || saving || submitting;
 
   async function persistAnswer(clientAssessmentId: string, answer: string) {
     setSaving(true);
@@ -565,61 +586,117 @@ function ExamWorkspace({ questions, sessionId, ended, onEnded }: {
   }
 
   async function moveTo(index: number) {
-    if (!question || index < 0 || index >= questions.length || saving) return;
-    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
-    try { await persistAnswer(question.clientAssessmentId, answers[question.clientAssessmentId] ?? ""); }
-    catch { return; }
+    if (!question || index < 0 || index >= questions.length || index === activeIndex) return;
+    if (ended) { setActiveIndex(index); return; }
+    if (saving || submitting) return;
+    if (debounceRef.current) {
+      // Réponse en cours de frappe : enregistrée avant de changer de question.
+      clearTimeout(debounceRef.current); debounceRef.current = null;
+      try { await persistAnswer(question.clientAssessmentId, answers[question.clientAssessmentId] ?? ""); }
+      catch { return; }
+    }
+    setSavedNotice("");
     setActiveIndex(index);
   }
 
+  const unansweredCount = questions.filter((item) => !(answers[item.clientAssessmentId] ?? "").trim()).length;
+
   async function submitExam() {
-    if (submitting || ended || !window.confirm("Rendre l’examen maintenant ? Les réponses ne pourront plus être modifiées.")) return;
-    setSubmitting(true); setError("");
+    if (submittingRef.current || ended || !window.confirm(submitConfirmation(unansweredCount))) return;
+    submittingRef.current = true;
+    setSubmitting(true); onSubmittingChange(true); setError("");
     try {
       if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
-      for (const [clientAssessmentId, answer] of Object.entries(answers)) {
-        if (answer.trim()) await persistAnswer(clientAssessmentId, answer);
+      for (const item of questions) {
+        const answer = answers[item.clientAssessmentId] ?? "";
+        if (answer.trim() && answer !== (item.answer ?? "")) await persistAnswer(item.clientAssessmentId, answer);
       }
+      await saveQueue.current;
       const response = await fetch(`/api/sessions/${sessionId}/finalize-exam`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(190_000) });
-      const result = await response.json().catch(() => null) as { error?: string; status?: string; score?: number; questionCount?: number; answeredCount?: number } | null;
+      const result = await response.json().catch(() => null) as (ExamEndResult & { error?: string; status?: string }) | null;
       if (!response.ok || result?.status !== "ended") throw new Error(result?.error ?? "L’examen n’a pas pu être corrigé. Réessaie.");
-      onEnded({ score: result.score ?? 0, questionCount: result.questionCount ?? questions.length, answeredCount: result.answeredCount ?? Object.values(answers).filter((answer) => Boolean(answer.trim())).length });
+      setActiveIndex(0);
+      onEnded({ score: result.score ?? 0, questionCount: result.questionCount ?? questions.length, answeredCount: result.answeredCount ?? questions.length - unansweredCount, results: result.results });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "L’examen n’a pas pu être rendu. Réessaie.");
-    } finally { setSubmitting(false); }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false); onSubmittingChange(false);
+    }
   }
 
+  const submitRef = useRef(submitExam);
+  useEffect(() => { submitRef.current = submitExam; });
+  useEffect(() => {
+    if (ended) { registerSubmit(null); return; }
+    registerSubmit(() => { void submitRef.current(); });
+    return () => registerSubmit(null);
+  }, [ended, registerSubmit]);
   useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current); }, []);
 
   if (!question) return <div className="empty-card"><p>Aucune question n’est disponible dans cet examen.</p></div>;
   const answer = answers[question.clientAssessmentId] ?? "";
   const selectedOption = question.options ? recognizeMcqAnswer(answer, question.options) : null;
+  const recap = ended ? examRecap(questions.map((item) => ({ ...item, answer: answers[item.clientAssessmentId] ?? item.answer ?? "" }))) : [];
+  const isLast = activeIndex === questions.length - 1;
 
   return <section className="exam-workspace">
+    {ended && recap.length ? <section className="exam-recap" aria-label="Récapitulatif de la correction">
+      <h2>Récapitulatif</h2>
+      <div className="exam-recap-table-wrap"><table className="exam-recap-table">
+        <thead><tr><th scope="col">N°</th><th scope="col">Type</th><th scope="col">Ta réponse</th><th scope="col">Bonne réponse</th><th scope="col">Note</th></tr></thead>
+        <tbody>{recap.map((row) => <tr key={row.clientAssessmentId} className={`verdict-${row.verdict}${row.index === activeIndex ? " active" : ""}`} onClick={() => void moveTo(row.index)}>
+          <td><button type="button" className="exam-recap-link" onClick={(event) => { event.stopPropagation(); void moveTo(row.index); }} aria-label={`Voir le détail de la question ${row.index + 1} (${VERDICT_LABELS[row.verdict]})`}>{row.index + 1}</button></td>
+          <td>{row.typeLabel}</td>
+          <td className={row.verdict === "unanswered" ? "exam-recap-missing" : undefined}>{row.yourAnswer}</td>
+          <td>{row.correctAnswer}</td>
+          <td className="exam-recap-score">{row.score === null ? "—" : formatScoreOn20(row.score)}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </section> : null}
+
+    <nav className="exam-pills" aria-label="Aller à une question">
+      {questions.map((item, index) => {
+        const verdict = ended ? questionVerdict(item.result) : null;
+        const answered = Boolean((answers[item.clientAssessmentId] ?? "").trim());
+        // Pendant l'épreuve : pastilles neutres (répondue ou non), aucune indication de justesse.
+        const state = verdict ? `verdict-${verdict}` : answered ? "answered" : "empty";
+        const label = `Question ${index + 1}` + (verdict ? ` : ${VERDICT_LABELS[verdict]}` : answered ? " : réponse enregistrée" : " : sans réponse");
+        return <button key={item.clientAssessmentId} type="button" className={`exam-pill ${state}`} aria-current={index === activeIndex ? "step" : undefined}
+          aria-label={label} title={label} disabled={!ended && (saving || submitting)} onClick={() => void moveTo(index)}>{index + 1}</button>;
+      })}
+    </nav>
+
     <div className="exam-question-header"><p className="eyebrow">QUESTION {activeIndex + 1}/{questions.length} · {question.type === "mcq" ? "QCM" : "QUESTION OUVERTE"}</p><strong>{activeIndex + 1}/{questions.length}</strong></div>
     <article className="exam-question-card">
       <p className="exam-question-prompt">{question.prompt}</p>
-      {question.options ? <fieldset className="exam-options" disabled={ended || saving || submitting}><legend>Choisis une option</legend>
+      {question.options ? <fieldset className="exam-options" disabled={locked}><legend>{ended ? "Options" : "Choisis une option"}</legend>
         {(["A", "B", "C", "D"] as const).map((key) => <label className="exam-option" key={key}>
           <input type="radio" name={`exam-${question.clientAssessmentId}`} checked={selectedOption === key} onChange={() => changeAnswer(key, true)} />
           <span><strong>{key}</strong>{question.options?.[key]}</span>
         </label>)}
       </fieldset> : null}
-      <label className="field exam-answer-field"><span>{question.type === "mcq" ? "Ou indique / dicte ta réponse" : "Ta réponse"}</span>
-        <textarea value={answer} maxLength={4_000} rows={question.type === "mcq" ? 2 : 6} disabled={ended || saving || submitting}
-          placeholder={question.type === "mcq" ? "Ex. : c’est la B" : "Rédige ta réponse ici…"}
-          onChange={(event) => changeAnswer(event.currentTarget.value)} />
-      </label>
-      <VoiceDictation disabled={ended || saving || submitting} onTranscription={(text) => changeAnswer(text)} />
-      {savedNotice ? <p role="status" className="form-message">{savedNotice}</p> : null}
+      {ended
+        ? <div className="exam-answer-readonly"><span>Ta réponse</span><p>{answer.trim() || "Sans réponse"}</p></div>
+        : <>
+          <label className="field exam-answer-field"><span>{question.type === "mcq" ? "Ou indique / dicte ta réponse" : "Ta réponse"}</span>
+            <textarea value={answer} maxLength={4_000} rows={question.type === "mcq" ? 2 : 6} disabled={locked}
+              placeholder={question.type === "mcq" ? "Ex. : c’est la B" : "Rédige ta réponse ici…"}
+              onChange={(event) => changeAnswer(event.currentTarget.value)} />
+          </label>
+          <VoiceDictation disabled={locked} onTranscription={(text) => changeAnswer(text)} />
+        </>}
+      {!ended && savedNotice ? <p role="status" className="form-message">{savedNotice}</p> : null}
       {error ? <p role="alert" className="form-error">{error}</p> : null}
       {/* Pendant l'épreuve : ni note, ni correction, ni source. Tout arrive après « Rendre l'examen ». */}
-      {ended && question.result ? <div className="assessment-result" role="status"><strong>Note : {formatScoreOn20(question.result.score)}</strong><AssessmentResultDetails result={question.result.result} /></div> : null}
+      {ended ? question.result
+        ? <div className="assessment-result" role="status"><strong>Note : {formatScoreOn20(question.result.score)}</strong><AssessmentResultDetails result={question.result.result} /></div>
+        : <p className="notice" role="status">La correction de cette question est en cours de chargement.</p> : null}
     </article>
     <div className="exam-navigation">
-      <button type="button" className="button button-secondary" disabled={activeIndex === 0 || saving || submitting || ended} onClick={() => void moveTo(activeIndex - 1)}>Précédent</button>
-      <button type="button" className="button button-secondary" disabled={activeIndex >= questions.length - 1 || saving || submitting || ended} onClick={() => void moveTo(activeIndex + 1)}>Suivant</button>
-      {!ended ? <button type="button" className="button button-primary" disabled={saving || submitting} onClick={() => void submitExam()}>{submitting ? "Correction…" : "Rendre l’examen"}</button> : null}
+      <button type="button" className="button button-secondary" disabled={activeIndex === 0 || (!ended && (saving || submitting))} onClick={() => void moveTo(activeIndex - 1)}>Précédent</button>
+      <button type="button" className="button button-secondary" disabled={isLast || (!ended && (saving || submitting))} onClick={() => void moveTo(activeIndex + 1)}>Suivant</button>
+      {!ended && isLast ? <button type="button" className="button button-primary" disabled={submitting} onClick={() => void submitExam()}>{submitting ? "Correction…" : "Rendre l’examen"}</button> : null}
     </div>
   </section>;
 }

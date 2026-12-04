@@ -110,3 +110,16 @@ Cocher chaque ligne ; noter tout écart avec l'heure, la page et le message affi
 | 6.11 | Examen : répondre à des questions, naviguer, actualiser la page | Seulement « Réponse enregistrée » : aucune note, bonne réponse, explication ni source avant « Rendre l'examen » ou la fin du temps |
 | 6.12 | Pendant l'examen, outils du navigateur → Réseau : regarder les réponses de `/assess` et `/questions` | Aucun champ `score`, `result`, `correctOption`, `explanation` ni source |
 | 6.13 | Rendre l'examen avec une question sans réponse | Note = points obtenus / points prévus de toutes les questions × 20 (QCM 2 pts, ouverte 5 pts) ; la question sans réponse compte 0 |
+
+## 7. Examen : remise et consultation
+
+| # | Action | Résultat attendu |
+|---|--------|------------------|
+| 7.1 | Pendant l'examen, sur n'importe quelle question (y compris une question ouverte longue) | « Rendre l'examen » est visible dans l'en-tête de la séance ; il l'est aussi sous la dernière question |
+| 7.2 | Pendant l'examen, regarder les pastilles numérotées | Elles permettent d'aller à une question ; aucune couleur juste ou faux, seulement répondue ou non |
+| 7.3 | Examen de 2 questions, répondre à 1 seule, cliquer « Rendre l'examen » | Confirmation « 1 question sans réponse comptera 0. Rendre quand même ? », puis correction immédiate : note sur 20 calculée sur les 2 questions, récapitulatif, les deux corrections consultables |
+| 7.4 | Double-cliquer sur « Rendre l'examen » | Une seule correction ; dans Supabase, aucune ligne en double dans `assessments` |
+| 7.5 | Examen terminé : Précédent, Suivant, pastilles, lignes du récapitulatif | Toutes les questions sont consultables avec leur correction ; options, champ de réponse et dictée sont verrouillés |
+| 7.6 | Récapitulatif | N°, type, ta réponse, bonne réponse, note sur 20 par question ; « Sans réponse » pour les questions vides ; pastilles colorées juste / partiel / faux / sans réponse |
+| 7.7 | Examen terminé | Le bouton « Rendre l'examen » n'apparaît plus |
+| 7.8 | Démarrer un examen court, fermer l'onglet, rouvrir la séance après l'échéance | L'examen est clôturé et corrigé côté serveur à l'ouverture, sans clic |

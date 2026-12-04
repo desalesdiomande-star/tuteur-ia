@@ -3,8 +3,8 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { consumeAssessmentAttempt, consumeExamAnswerAttempt } from "@/lib/server/rate-limit";
 import { decryptAssessmentPayload } from "@/lib/server/assessment-crypto";
-import { GROQ_MAX_COMPLETION_TOKENS, generateGroqJson, GroqJsonError } from "@/lib/server/groq-json";
-import { gradeOpenAnswer } from "@/lib/server/open-grading-core";
+import { GroqJsonError } from "@/lib/server/groq-json";
+import { gradeOpen } from "@/lib/server/open-grading";
 import { apiError, groqErrorResponse, localRateLimitError } from "@/lib/server/api-error";
 import { refreshConceptMemories } from "@/lib/server/pedagogical-memory";
 import { recognizeMcqAnswer, type GeneratedQuestion } from "@/lib/tutor/assessment";
@@ -17,11 +17,6 @@ const idSchema = z.uuid();
 
 function fail(message: string, status: number, step = "assess") {
   return apiError(step, message, status);
-}
-
-export async function gradeOpen(question: Extract<GeneratedQuestion, { type: "open" }> & { sources: unknown[] }, answer: string, userId: string) {
-  return gradeOpenAnswer(question, answer, (prompt, schema) =>
-    generateGroqJson(prompt, schema, { purpose: "grading", maxCompletionTokens: GROQ_MAX_COMPLETION_TOKENS.grading, userId }));
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

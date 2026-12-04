@@ -649,3 +649,33 @@ body { background: var(--paper); color: var(--ink); }
 .page-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 .page-error small { color: #8a958e; font-size: 11px; }
 .secure-context-banner { margin-bottom: 16px; }
+
+/* Examen : pastilles de navigation, récapitulatif de correction, réponse en lecture seule. */
+.exam-pills { display: flex; flex-wrap: wrap; gap: 7px; }
+.exam-pill { display: inline-grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: #3f4a43; font-size: 13px; font-weight: 700; cursor: pointer; }
+.exam-pill.answered { border-color: #9aa39d; background: #eef0ec; }
+.exam-pill[aria-current="step"] { outline: 2px solid #b08d00; outline-offset: 2px; }
+.exam-pill.verdict-correct { border-color: #2f8f55; background: #e3f3e8; color: #1f6b3d; }
+.exam-pill.verdict-partial { border-color: #c09d00; background: #fff6d6; color: #6b5700; }
+.exam-pill.verdict-wrong { border-color: #c2410c; background: #fdebe3; color: #9a330a; }
+.exam-pill.verdict-unanswered { border-style: dashed; border-color: #8b928d; background: #f3f3f1; color: #5d635f; }
+.exam-pill:disabled { cursor: not-allowed; opacity: .6; }
+.exam-recap { display: grid; gap: 10px; padding: clamp(14px, 3vw, 22px); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+.exam-recap h2 { margin: 0; font-size: 17px; }
+.exam-recap-table-wrap { overflow-x: auto; }
+.exam-recap-table { width: 100%; border-collapse: collapse; font-size: var(--session-small, 12px); }
+.exam-recap-table th, .exam-recap-table td { padding: 8px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.exam-recap-table th { color: #68746c; font-weight: 650; }
+.exam-recap-table tbody tr { cursor: pointer; border-left: 3px solid transparent; }
+.exam-recap-table tbody tr:hover, .exam-recap-table tbody tr.active { background: #faf6e6; }
+.exam-recap-table tr.verdict-correct td:first-child { box-shadow: inset 3px 0 #2f8f55; }
+.exam-recap-table tr.verdict-partial td:first-child { box-shadow: inset 3px 0 #c09d00; }
+.exam-recap-table tr.verdict-wrong td:first-child { box-shadow: inset 3px 0 #c2410c; }
+.exam-recap-table tr.verdict-unanswered td:first-child { box-shadow: inset 3px 0 #8b928d; }
+.exam-recap-link { padding: 0; border: 0; background: none; color: #286b56; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.exam-recap-missing { color: #7a6f68; font-style: italic; }
+.exam-recap-score { white-space: nowrap; font-weight: 700; }
+.exam-answer-readonly { display: grid; gap: 4px; }
+.exam-answer-readonly span { color: #68746c; font-size: 13px; font-weight: 650; }
+.exam-answer-readonly p { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #fbfaf5; font-size: var(--session-text, 14px); white-space: pre-wrap; }
+.exam-submit-header { min-height: 31px; }
